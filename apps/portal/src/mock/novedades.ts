@@ -25,7 +25,7 @@ export const NOVEDADES: Novedad[] = [
   {
     id: 'doc24',
     titulo: 'Telemedicina 24 horas',
-    texto: 'Consulta clínica sin cargo desde la app de Doc24, sin turno previo.',
+    texto: 'Teleconsulta médica sin cargo desde la app de Doc24, sin turno previo.',
     icono: Stethoscope,
     tono: 'ok',
   },

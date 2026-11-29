@@ -7,8 +7,8 @@
  * o se responden por soporte (WhatsApp 341 5056130).
  *
  * Hoy el catálogo es un único plan ("Previnca Nexo" a $15.000/mes,
- * `src/mock/planes.ts`) con todas las prestaciones incluidas: Telemedicina
- * (Doc24 · Clínica), Psicología On Demand, Emergencias médicas, Guardia
+ * `src/mock/planes.ts`) con todas las prestaciones incluidas: Teleconsultas
+ * médicas: DOC 24, Psicología On Demand, Emergencias médicas, Guardia
  * odontológica y Descuentos en farmacias. Las respuestas no diferencian
  * coberturas por plan: ya no hay Nexo I/II/III.
  */

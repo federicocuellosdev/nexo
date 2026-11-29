@@ -33,7 +33,7 @@ const CANON: readonly string[] = [
   'Guardia odontológica',
   'Farmacia',
   'Óptica',
-  'Doc24 · Clínica',
+  'Teleconsultas médicas: DOC 24',
   'Doc24 · Psicología',
 ];
 

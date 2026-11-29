@@ -35,7 +35,7 @@ const PESO_LABEL: Record<string, number> = {
   'Guardia odontológica': 4,
   'Farmacia': 5,
   'Óptica': 6,
-  'Doc24 · Clínica': 7,
+  'Teleconsultas médicas: DOC 24': 7,
   'Doc24 · Psicología': 8,
 };
 

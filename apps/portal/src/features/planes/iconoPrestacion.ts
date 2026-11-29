@@ -14,7 +14,7 @@ interface MetaPrestacion {
 }
 
 const META_POR_LABEL: Record<string, MetaPrestacion> = {
-  'Médico Clínico': {
+  'Teleconsultas médicas: DOC 24': {
     icono: Stethoscope,
     descripcion: '1 consulta sin cargo al mes.',
   },

@@ -20,10 +20,10 @@ import { clasesBoton } from '@/ui/Button';
 
 const COMO_USARLA = [
   {
-    id: 'clinico',
+    id: 'teleconsultas',
     icono: Stethoscope,
-    titulo: 'Médico Clínico',
-    texto: 'Tu primera consulta del mes es sin cargo. El resto se cubre con las prestaciones del plan.',
+    titulo: 'Teleconsultas médicas: DOC 24',
+    texto: 'Consulta online con médicos las 24 horas, desde cualquier lugar. Primera consulta del mes sin cargo.',
   },
   {
     id: 'psicologia',
@@ -240,7 +240,7 @@ export function Coberturas() {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <AccesoCobertura
                   icono={Stethoscope}
-                  label="Médico Clínico"
+                  label="Teleconsultas médicas: DOC 24"
                   descripcion="1° Consulta sin cargo"
                   href="https://doctorprevinca.videoconsultas.app/paciente/autogestion"
                 />

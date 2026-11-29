@@ -66,7 +66,7 @@ export const PLANES: Plan[] = [
     bajada: 'Cobertura completa: emergencias, odontología, farmacia y teleconsultas DOC24.',
     recomendado: true,
     prestaciones: [
-      { label: 'Médico Clínico', estado: 'incluido', detalle: '1° Consulta sin cargo' },
+      { label: 'Teleconsultas médicas: DOC 24', estado: 'incluido', detalle: '1° Consulta sin cargo' },
       { label: 'Psicología', estado: 'incluido', detalle: '1° Sesión a $15.000' },
       {
         label: 'Emergencias médicas',
