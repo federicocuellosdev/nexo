@@ -257,6 +257,12 @@ export function PortalLayout() {
             | 'edad' | 'nacionalidad' | 'ambos' | 'desconocido';
         }
 
+        // Validación ya realizada: hidratamos el flag para que Pago.tsx no
+        // vuelva a abrir el modal. La regla se evalúa una sola vez por lead.
+        if (lead.validacionCoberturaOk && sesionActual.validacionCoberturaOk !== true) {
+          patch.validacionCoberturaOk = true;
+        }
+
         if (Object.keys(patch).length > 0) setSession(patch);
       } catch (err) {
         console.warn('[portal] no se pudo consultar v3.leads', err);

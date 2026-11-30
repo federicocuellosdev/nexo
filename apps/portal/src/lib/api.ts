@@ -65,6 +65,10 @@ export interface LeadResumen {
    *  o no argentino). El PortalLayout usa esto para redirigir a /bloqueado. */
   bloqueado?: boolean;
   motivoBloqueo?: 'edad' | 'nacionalidad' | 'ambos' | null;
+  /** True si el lead ya pasó la validación pre-pago (edad + nacionalidad)
+   *  OK. Si es true, el modal de validación NO se muestra de vuelta: la
+   *  regla se verifica una sola vez por usuario. */
+  validacionCoberturaOk?: boolean;
 }
 
 /**

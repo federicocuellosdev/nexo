@@ -135,6 +135,10 @@ export interface Session {
    */
   bloqueado?: boolean;
   motivoBloqueo?: 'edad' | 'nacionalidad' | 'ambos' | 'desconocido';
+  /** El lead ya pasó la validación pre-pago (edad + nacionalidad). Se setea
+   *  después de un ok:true del endpoint y se hidrata desde el backend al
+   *  entrar al portal. Si es true, el modal no se muestra de vuelta. */
+  validacionCoberturaOk?: boolean;
 }
 
 export interface PagoPendiente {
