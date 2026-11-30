@@ -263,6 +263,16 @@ export function PortalLayout() {
           patch.validacionCoberturaOk = true;
         }
 
+        // Estado de cancelación: lo refrescamos SIEMPRE desde el backend (no
+        // hay merge de null). Así si el user canceló desde otro device o un
+        // admin lo canceló, el portal lo refleja al próximo mount.
+        if (lead.cancelRequestedAt !== undefined && sesionActual.cancelRequestedAt !== lead.cancelRequestedAt) {
+          patch.cancelRequestedAt = lead.cancelRequestedAt;
+        }
+        if (lead.coberturaHasta !== undefined && sesionActual.coberturaHasta !== lead.coberturaHasta) {
+          patch.coberturaHasta = lead.coberturaHasta;
+        }
+
         if (Object.keys(patch).length > 0) setSession(patch);
       } catch (err) {
         console.warn('[portal] no se pudo consultar v3.leads', err);

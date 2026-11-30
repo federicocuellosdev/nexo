@@ -139,6 +139,12 @@ export interface Session {
    *  después de un ok:true del endpoint y se hidrata desde el backend al
    *  entrar al portal. Si es true, el modal no se muestra de vuelta. */
   validacionCoberturaOk?: boolean;
+  /** Pedido de baja. Si está seteado y `coberturaHasta` es futura, el /inicio
+   *  muestra banner amarillo; si `coberturaHasta` ya pasó, muestra CTA de
+   *  re-contratación. Lo setea el POST /cancelar-cobertura y lo hidrata el
+   *  PortalLayout desde v3.leads en cada mount. */
+  cancelRequestedAt?: string | null;
+  coberturaHasta?: string | null;
 }
 
 export interface PagoPendiente {

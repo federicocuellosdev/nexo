@@ -12,6 +12,7 @@ import { Field } from '@/ui/Field';
 import { Input } from '@/ui/Input';
 import { iniciales, nombreVisible } from '@/lib/identidad';
 import { landingUrl } from '@/lib/urls';
+import { cancelarCobertura } from '@/lib/api';
 
 /**
  * Doble confirmación para acciones destructivas (cerrar sesión, cancelar
@@ -400,17 +401,38 @@ export function Cuenta() {
           <button
             type="button"
             onClick={() => {
+              if (!sesion.leadId) {
+                window.alert('No encontramos tu suscripción. Reintentá en unos minutos.');
+                return;
+              }
               if (
                 !confirmarDoble(
                   '¿Cancelar cobertura?',
-                  'Perdés acceso a todas las prestaciones. Esta acción no se puede deshacer. ¿Confirmás?',
+                  'La suscripción se da de baja en Mercado Pago, pero mantenés acceso hasta el final del período ya pagado. ¿Confirmás?',
                 )
               ) {
                 return;
               }
-              // Mock: borramos todas las órdenes pagadas y limpiamos el perfil
-              // asi `derivarEstado` vuelve a `conCuentaSinPago`.
-              setSession({ ordenes: [], perfil: undefined });
+              void (async () => {
+                try {
+                  const res = await cancelarCobertura(sesion.leadId!);
+                  // Persistimos localmente lo que devolvió el backend así el
+                  // /inicio muestra el banner amarillo al próximo render sin
+                  // esperar al remount del layout.
+                  setSession({
+                    cancelRequestedAt: res.cancelRequestedAt,
+                    coberturaHasta: res.coberturaHasta,
+                  });
+                  window.alert(
+                    res.coberturaHasta
+                      ? `Baja registrada. Mantenés cobertura hasta el ${res.coberturaHasta}.`
+                      : 'Baja registrada.',
+                  );
+                } catch (err) {
+                  console.error('[Cuenta] cancelar error', err);
+                  window.alert('No pudimos procesar la baja. Reintentá en unos minutos.');
+                }
+              })();
             }}
             className={clasesBoton({ variante: 'peligro', tamano: 'sm' })}
           >

@@ -69,6 +69,12 @@ export interface LeadResumen {
    *  OK. Si es true, el modal de validación NO se muestra de vuelta: la
    *  regla se verifica una sola vez por usuario. */
   validacionCoberturaOk?: boolean;
+  /** ISO timestamp del pedido de baja. Si está seteado y cobertura_hasta es
+   *  futuro → el /inicio muestra banner amarillo. Si cobertura_hasta ya
+   *  pasó → el /inicio muestra el CTA "contratar de nuevo". */
+  cancelRequestedAt?: string | null;
+  /** Fecha calendario (YYYY-MM-DD) hasta cuando corre la cobertura paga. */
+  coberturaHasta?: string | null;
 }
 
 /**
@@ -86,6 +92,30 @@ export async function obtenerUltimoLead(email: string): Promise<LeadResumen | nu
   }
   const data = (await respuesta.json()) as { ok: true; lead: LeadResumen | null };
   return data.lead;
+}
+
+export interface RespuestaCancelacion {
+  cancelRequestedAt: string;
+  coberturaHasta: string | null;
+  yaEstaba?: boolean;
+}
+
+/**
+ * Cancela la cobertura: dispara PUT status=cancelled en la preapproval de MP
+ * y marca `cancel_requested_at` + `cobertura_hasta` en el lead. El cliente
+ * mantiene acceso hasta `cobertura_hasta`.
+ */
+export async function cancelarCobertura(leadId: string): Promise<RespuestaCancelacion> {
+  const respuesta = await fetch(`${API_URL}/api/leads/${leadId}/cancelar-cobertura`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!respuesta.ok) {
+    const cuerpo = (await respuesta.json().catch(() => ({ ok: false, error: 'network' }))) as ErrorApi;
+    throw new ApiError(cuerpo, respuesta.status);
+  }
+  const data = (await respuesta.json()) as { ok: true } & RespuestaCancelacion;
+  return { cancelRequestedAt: data.cancelRequestedAt, coberturaHasta: data.coberturaHasta, yaEstaba: data.yaEstaba };
 }
 
 export interface PayloadValidacionCobertura {
