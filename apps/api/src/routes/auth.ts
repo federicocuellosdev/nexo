@@ -78,7 +78,7 @@ authRouter.get('/leads/by-email', async (req, res) => {
     .schema('v3')
     .from('leads')
     .select(
-      'id, item_tipo, item_id, item_nombre, nombre, apellido, dni, telefono, fecha_nacimiento, perfil, mp_status, mp_preapproval_id, familiares_count',
+      'id, item_tipo, item_id, item_nombre, nombre, apellido, dni, telefono, fecha_nacimiento, perfil, mp_status, mp_preapproval_id, familiares_count, bloqueado, motivo_bloqueo',
     )
     .eq('email', email)
     .eq('es_beneficiario', false)
@@ -119,6 +119,8 @@ authRouter.get('/leads/by-email', async (req, res) => {
           mpStatus: lead.mp_status ?? null,
           preapprovalId: lead.mp_preapproval_id ?? null,
           familiaresCount: lead.familiares_count ?? 0,
+          bloqueado: lead.bloqueado ?? false,
+          motivoBloqueo: lead.motivo_bloqueo ?? null,
         }
       : null,
   });
