@@ -810,3 +810,108 @@ leadsRouter.post('/leads/:id/beneficiarios', async (req, res) => {
     beneficiarios: beneficiariosConSf,
   });
 });
+
+// ============================================================================
+// Validación pre-pago: edad [18, 55] + nacionalidad argentina.
+// Gate obligatorio entre "clickear Pagar" y "crear preapproval en MP".
+// Guarda fecha_nacimiento + es_argentino en el lead siempre; si no cumple,
+// marca `bloqueado=true` y registra en v3.lista_negra para auditoría.
+// ============================================================================
+
+const EDAD_MIN = 18;
+const EDAD_MAX = 55; // inclusive
+
+const PayloadValidacion = z.object({
+  fechaNacimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  esArgentino: z.boolean(),
+});
+
+function calcularEdad(fechaIso: string): number {
+  const partes = fechaIso.split('-').map(Number) as [number, number, number];
+  const [y, m, d] = partes;
+  const hoy = new Date();
+  let edad = hoy.getFullYear() - y;
+  const antesDelCumple =
+    hoy.getMonth() + 1 < m || (hoy.getMonth() + 1 === m && hoy.getDate() < d);
+  if (antesDelCumple) edad -= 1;
+  return edad;
+}
+
+leadsRouter.post('/leads/:id/validacion-cobertura', async (req, res) => {
+  const id = req.params.id;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return res.status(400).json({ ok: false, error: 'id_invalido' });
+  }
+
+  const parsed = PayloadValidacion.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'payload_invalido',
+      detalles: parsed.error.flatten().fieldErrors,
+    });
+  }
+  const { fechaNacimiento, esArgentino } = parsed.data;
+
+  const edad = calcularEdad(fechaNacimiento);
+  const edadValida = edad >= EDAD_MIN && edad <= EDAD_MAX;
+  const nacionalidadValida = esArgentino === true;
+  const aprueba = edadValida && nacionalidadValida;
+
+  // Motivo del bloqueo (si aplica) — útil para auditar y para el mensaje UI.
+  let motivo: 'edad' | 'nacionalidad' | 'ambos' | null = null;
+  if (!aprueba) {
+    motivo = !edadValida && !nacionalidadValida ? 'ambos' : !edadValida ? 'edad' : 'nacionalidad';
+  }
+
+  // Siempre guardamos fecha_nacimiento + es_argentino en la ficha. El flag
+  // `bloqueado` solo se setea si aprueba=false (y no re-escribe si ya estaba
+  // bloqueado — es append-only efectivo).
+  const updatePayload: Record<string, unknown> = {
+    fecha_nacimiento: fechaNacimiento,
+    es_argentino: esArgentino,
+  };
+  if (!aprueba) {
+    updatePayload.bloqueado = true;
+    updatePayload.bloqueado_at = new Date().toISOString();
+    updatePayload.motivo_bloqueo = motivo;
+  }
+
+  const { data: leadRow, error: errorUpdate } = await supabaseAdmin
+    .schema('v3')
+    .from('leads')
+    .update(updatePayload)
+    .eq('id', id)
+    .select('id, email, dni, bloqueado')
+    .single();
+
+  if (errorUpdate || !leadRow) {
+    console.error('[POST /leads/:id/validacion-cobertura] db update error', errorUpdate);
+    return res.status(500).json({ ok: false, error: 'db_update_error' });
+  }
+
+  if (!aprueba) {
+    // Append-only: cada intento bloqueado genera una fila. Útil si el usuario
+    // intentó varias veces con distintas fechas.
+    const { error: errorInsert } = await supabaseAdmin
+      .schema('v3')
+      .from('lista_negra')
+      .insert({
+        lead_id: leadRow.id,
+        motivo,
+        edad,
+        es_argentino: esArgentino,
+        fecha_nacimiento: fechaNacimiento,
+        email: leadRow.email,
+        dni: leadRow.dni,
+      });
+    if (errorInsert) {
+      // No bloqueamos la respuesta: el lead ya quedó marcado `bloqueado=true`
+      // (que es lo que gatilla la UI grisada). La lista_negra es solo audit.
+      console.error('[POST /leads/:id/validacion-cobertura] insert lista_negra error', errorInsert);
+    }
+    return res.status(200).json({ ok: false, motivo, edad });
+  }
+
+  return res.status(200).json({ ok: true, edad });
+});

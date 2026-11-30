@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
+import { supabaseAdmin } from '../lib/supabase.js';
 
 export const subscriptionsRouter = Router();
 
@@ -35,6 +36,26 @@ subscriptionsRouter.post('/subscriptions', async (req, res) => {
   if (!config.mp.accessToken) {
     console.warn('[POST /subscriptions] MP_ACCESS_TOKEN vacío — flujo mock activo');
     return res.status(503).json({ ok: false, error: 'mp_no_configurado' });
+  }
+
+  // Defensa en profundidad: aunque la UI gatee con /validacion-cobertura, un
+  // POST directo a este endpoint con el leadId de un bloqueado no debe crear
+  // la preapproval. Si no viene leadId no podemos chequear (caso legacy /
+  // flujo sin lead), lo dejamos pasar para no romper clientes antiguos.
+  if (datos.leadId) {
+    const { data: lead } = await supabaseAdmin
+      .schema('v3')
+      .from('leads')
+      .select('bloqueado, motivo_bloqueo')
+      .eq('id', datos.leadId)
+      .maybeSingle();
+    if (lead?.bloqueado === true) {
+      return res.status(403).json({
+        ok: false,
+        error: 'lead_bloqueado',
+        motivo: lead.motivo_bloqueo ?? 'desconocido',
+      });
+    }
   }
 
   // `back_url` es a dónde MP devuelve al usuario tras completar/cancelar el
