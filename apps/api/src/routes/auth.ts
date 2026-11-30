@@ -78,7 +78,7 @@ authRouter.get('/leads/by-email', async (req, res) => {
     .schema('v3')
     .from('leads')
     .select(
-      'id, item_tipo, item_id, item_nombre, nombre, apellido, dni, telefono, fecha_nacimiento, perfil, mp_status, mp_preapproval_id, familiares_count, bloqueado, motivo_bloqueo',
+      'id, item_tipo, item_id, item_nombre, nombre, apellido, dni, telefono, fecha_nacimiento, perfil, mp_status, mp_preapproval_id, familiares_count, bloqueado, motivo_bloqueo, es_argentino',
     )
     .eq('email', email)
     .eq('es_beneficiario', false)
@@ -121,6 +121,11 @@ authRouter.get('/leads/by-email', async (req, res) => {
           familiaresCount: lead.familiares_count ?? 0,
           bloqueado: lead.bloqueado ?? false,
           motivoBloqueo: lead.motivo_bloqueo ?? null,
+          // es_argentino explícito marca "ya validó". fecha_nacimiento puede
+          // venir del onboarding sin haber pasado la validación de edad —
+          // por eso usamos es_argentino como la señal canónica.
+          validacionCoberturaOk:
+            lead.es_argentino !== null && lead.es_argentino !== undefined && !lead.bloqueado,
         }
       : null,
   });
