@@ -78,7 +78,7 @@ authRouter.get('/leads/by-email', async (req, res) => {
     .schema('v3')
     .from('leads')
     .select(
-      'id, item_tipo, item_id, item_nombre, nombre, apellido, dni, telefono, fecha_nacimiento, perfil, mp_status, mp_preapproval_id, familiares_count, bloqueado, motivo_bloqueo, es_argentino',
+      'id, item_tipo, item_id, item_nombre, nombre, apellido, dni, telefono, fecha_nacimiento, perfil, mp_status, mp_preapproval_id, familiares_count, bloqueado, motivo_bloqueo, es_argentino, cancel_requested_at, cobertura_hasta',
     )
     .eq('email', email)
     .eq('es_beneficiario', false)
@@ -126,6 +126,8 @@ authRouter.get('/leads/by-email', async (req, res) => {
           // por eso usamos es_argentino como la señal canónica.
           validacionCoberturaOk:
             lead.es_argentino !== null && lead.es_argentino !== undefined && !lead.bloqueado,
+          cancelRequestedAt: lead.cancel_requested_at ?? null,
+          coberturaHasta: lead.cobertura_hasta ?? null,
         }
       : null,
   });

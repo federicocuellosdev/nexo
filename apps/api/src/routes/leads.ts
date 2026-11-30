@@ -915,3 +915,98 @@ leadsRouter.post('/leads/:id/validacion-cobertura', async (req, res) => {
 
   return res.status(200).json({ ok: true, edad });
 });
+
+// ============================================================================
+// Cancelación de cobertura: cancela la preapproval en MP, deja constancia de
+// la fecha de pedido y calcula hasta cuándo corre la cobertura ya paga.
+// El cliente conserva acceso hasta `cobertura_hasta` (= next_payment_date de
+// MP, que es la fecha del cobro que ya NO va a pasar pero cubre el período
+// anterior porque se paga por adelantado).
+// ============================================================================
+
+leadsRouter.post('/leads/:id/cancelar-cobertura', async (req, res) => {
+  const id = req.params.id;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return res.status(400).json({ ok: false, error: 'id_invalido' });
+  }
+
+  const { data: lead, error: errorLee } = await supabaseAdmin
+    .schema('v3')
+    .from('leads')
+    .select('id, mp_preapproval_id, cancel_requested_at, cobertura_hasta')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (errorLee || !lead) {
+    return res.status(404).json({ ok: false, error: 'lead_no_encontrado' });
+  }
+  if (!lead.mp_preapproval_id) {
+    return res.status(400).json({ ok: false, error: 'sin_preapproval' });
+  }
+  // Idempotente: si ya tiene cancel_requested_at, devolvemos lo que había
+  // sin volver a pegarle a MP.
+  if (lead.cancel_requested_at) {
+    return res.status(200).json({
+      ok: true,
+      cancelRequestedAt: lead.cancel_requested_at,
+      coberturaHasta: lead.cobertura_hasta,
+      yaEstaba: true,
+    });
+  }
+
+  if (!config.mp.accessToken) {
+    return res.status(503).json({ ok: false, error: 'mp_no_configurado' });
+  }
+
+  // 1) Cancela en MP. Usamos PUT status=cancelled sobre la preapproval.
+  let coberturaHasta: string | null = null;
+  try {
+    const mpRes = await fetch(`https://api.mercadopago.com/preapproval/${lead.mp_preapproval_id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.mp.accessToken}`,
+      },
+      body: JSON.stringify({ status: 'cancelled' }),
+    });
+    if (!mpRes.ok) {
+      const crudo = await mpRes.text();
+      console.error('[POST /leads/:id/cancelar-cobertura] MP devolvió error', mpRes.status, crudo);
+      return res.status(502).json({ ok: false, error: 'mp_error', status: mpRes.status });
+    }
+    const mpBody = (await mpRes.json()) as { next_payment_date?: string | null };
+    if (mpBody.next_payment_date) {
+      // Nos quedamos con la fecha calendario (YYYY-MM-DD). MP devuelve ISO
+      // con hora — no nos interesa, la cobertura se mide por día.
+      coberturaHasta = mpBody.next_payment_date.slice(0, 10);
+    }
+  } catch (err) {
+    console.error('[POST /leads/:id/cancelar-cobertura] network error', err);
+    return res.status(502).json({ ok: false, error: 'mp_network_error' });
+  }
+
+  // 2) Persistimos: cancel_requested_at + cobertura_hasta (si MP la devolvió).
+  const nowIso = new Date().toISOString();
+  const updatePayload: Record<string, unknown> = {
+    cancel_requested_at: nowIso,
+    mp_status: 'cancelled',
+  };
+  if (coberturaHasta) updatePayload.cobertura_hasta = coberturaHasta;
+
+  const { error: errorUpd } = await supabaseAdmin
+    .schema('v3')
+    .from('leads')
+    .update(updatePayload)
+    .eq('id', id);
+
+  if (errorUpd) {
+    console.error('[POST /leads/:id/cancelar-cobertura] db update error', errorUpd);
+    return res.status(500).json({ ok: false, error: 'db_update_error' });
+  }
+
+  return res.status(200).json({
+    ok: true,
+    cancelRequestedAt: nowIso,
+    coberturaHasta,
+  });
+});
