@@ -61,6 +61,10 @@ export interface LeadResumen {
   mpStatus?: string | null;
   preapprovalId?: string | null;
   familiaresCount?: number;
+  /** True si el lead no pasó la validación pre-pago (edad fuera de rango
+   *  o no argentino). El PortalLayout usa esto para redirigir a /bloqueado. */
+  bloqueado?: boolean;
+  motivoBloqueo?: 'edad' | 'nacionalidad' | 'ambos' | null;
 }
 
 /**
@@ -78,6 +82,39 @@ export async function obtenerUltimoLead(email: string): Promise<LeadResumen | nu
   }
   const data = (await respuesta.json()) as { ok: true; lead: LeadResumen | null };
   return data.lead;
+}
+
+export interface PayloadValidacionCobertura {
+  fechaNacimiento: string;    // YYYY-MM-DD
+  esArgentino: boolean;
+}
+
+export interface RespuestaValidacionCobertura {
+  ok: boolean;
+  motivo?: 'edad' | 'nacionalidad' | 'ambos';
+  edad: number;
+}
+
+/**
+ * Valida contra el backend si el lead cumple las reglas de contratación
+ * (edad 18-55 y argentino). Siempre persiste los datos; si no cumple, el
+ * backend marca `leads.bloqueado=true` y registra en `lista_negra`.
+ */
+export async function validarCobertura(
+  leadId: string,
+  payload: PayloadValidacionCobertura,
+): Promise<RespuestaValidacionCobertura> {
+  const respuesta = await fetch(`${API_URL}/api/leads/${leadId}/validacion-cobertura`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!respuesta.ok && respuesta.status !== 200) {
+    const cuerpo = (await respuesta.json().catch(() => ({ ok: false, error: 'network' }))) as ErrorApi;
+    throw new ApiError(cuerpo, respuesta.status);
+  }
+  const data = (await respuesta.json()) as { ok: boolean; motivo?: 'edad' | 'nacionalidad' | 'ambos'; edad: number };
+  return data;
 }
 
 export interface PayloadSuscripcion {

@@ -125,6 +125,16 @@ export interface Session {
    * y así disparar `sale_intake` automáticamente cuando corresponda.
    */
   leadId?: string;
+  /**
+   * Flag de bloqueo por reglas de contratación (edad fuera de rango o no
+   * argentino). Lo setea el modal pre-pago al recibir `ok:false` del backend.
+   * El PortalLayout lo mira para redirigir cualquier navegación a /bloqueado
+   * y evitar que un usuario bloqueado vuelva al flujo de pago por URL directa.
+   * Fuente de verdad: `v3.leads.bloqueado` (el backend es el único que puede
+   * setearlo a true; el cliente se entera via la respuesta del endpoint).
+   */
+  bloqueado?: boolean;
+  motivoBloqueo?: 'edad' | 'nacionalidad' | 'ambos' | 'desconocido';
 }
 
 export interface PagoPendiente {

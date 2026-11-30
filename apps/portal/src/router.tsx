@@ -17,6 +17,8 @@ import { Cuenta } from '@/pages/Cuenta';
 import { Demo } from '@/pages/Demo';
 import { Verificar } from '@/pages/Verificar';
 import { ElegirVista } from '@/pages/ElegirVista';
+import { Bloqueado } from '@/pages/Bloqueado';
+import { useSession } from '@/mock/session';
 import { AdminLayout } from '@/layouts/AdminLayout';
 import { AdminDashboard } from '@/pages/admin/Dashboard';
 import { AdminVendedores } from '@/pages/admin/Vendedores';
@@ -92,6 +94,7 @@ export const rutas: RouteObject[] = [
     ),
     children: [
       { path: 'inicio', element: <Inicio /> },
+      { path: 'bloqueado', element: <BloqueadoPagina /> },
       {
         path: 'bienvenida',
         element: (
@@ -118,6 +121,16 @@ export const rutas: RouteObject[] = [
     ],
   },
 ];
+
+/**
+ * Wrapper que lee `motivoBloqueo` de la sesión y lo pasa a `<Bloqueado>`.
+ * Vive acá (y no en el propio componente) para que `Bloqueado` quede
+ * agnóstico al store — reusable desde tests sin mockear la sesión.
+ */
+function BloqueadoPagina() {
+  const sesion = useSession();
+  return <Bloqueado motivo={sesion.motivoBloqueo} />;
+}
 
 // `basename` derivado del `base` de Vite. En dev es `/` → React Router no
 // necesita basename. En staging/prod el portal se sirve bajo `/app/*`

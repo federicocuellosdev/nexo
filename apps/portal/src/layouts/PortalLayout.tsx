@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Bell, LayoutGrid, House, Receipt, ShieldCheck, Users } from 'lucide-react';
-import { Link, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, Outlet, useLocation } from 'react-router';
 import { TopBar } from '@/ui/TopBar';
 import { BottomNav } from '@/ui/BottomNav';
 import { Sidebar } from '@/ui/Sidebar';
@@ -65,7 +65,8 @@ const RUTAS_ENFOCADAS = new Set(['/bienvenida', '/pago', '/perfil/completar']);
 export function PortalLayout() {
   const sesion = useSession();
   const usuario = sesion.usuario;
-  const enfocado = RUTAS_ENFOCADAS.has(useLocation().pathname);
+  const pathnameActual = useLocation().pathname;
+  const enfocado = RUTAS_ENFOCADAS.has(pathnameActual);
 
   // Sincroniza la sesion del portal con v3.leads en cada mount del layout.
   // Dos responsabilidades:
@@ -246,6 +247,16 @@ export function PortalLayout() {
           ];
         }
 
+        // Bloqueo sincronizado desde la DB: si el backend reporta el lead
+        // como bloqueado (edad/nacionalidad fuera de rango), persistimos en
+        // sesión para que el guard de abajo redirija siempre a /bloqueado,
+        // aunque el user intente volver por URL directa.
+        if (lead.bloqueado && sesionActual.bloqueado !== true) {
+          patch.bloqueado = true;
+          patch.motivoBloqueo = (lead.motivoBloqueo ?? 'desconocido') as
+            | 'edad' | 'nacionalidad' | 'ambos' | 'desconocido';
+        }
+
         if (Object.keys(patch).length > 0) setSession(patch);
       } catch (err) {
         console.warn('[portal] no se pudo consultar v3.leads', err);
@@ -255,6 +266,13 @@ export function PortalLayout() {
       cancelado = true;
     };
   }, [emailUsuario, debeConsultar, tieneEstadoContratacion]);
+
+  // Guard global de bloqueo: si el lead está marcado como bloqueado (reglas
+  // de contratación), cualquier ruta del PortalLayout redirige a /bloqueado,
+  // salvo /bloqueado misma (evita loop) y /cuenta (acceso a sus datos/logout).
+  if (sesion.bloqueado && pathnameActual !== '/bloqueado' && pathnameActual !== '/cuenta') {
+    return <Navigate to="/bloqueado" replace />;
+  }
 
   // Disponibilidad centralizada en `lib/navDisponibilidad.rutaDeshabilitada`.
   // Si aparece una ruta nueva, se agrega la regla ahí y se replica sola en

@@ -14,6 +14,8 @@ import { agregarOrden, setSession, useSession, type TipoItem } from '@/mock/sess
 import { consultarEstadoSuscripcion, crearSuscripcion } from '@/lib/api';
 import { formatearPrecio } from '@/lib/formato';
 import { DialogoEmailMercadoPago } from '@/features/pago/DialogoEmailMercadoPago';
+import { ValidacionCoberturaModal } from '@/features/pago/ValidacionCoberturaModal';
+import { useNavigate } from 'react-router';
 import { Card } from '@/ui/Card';
 import { Money } from '@/ui/Money';
 import { Button, clasesBoton } from '@/ui/Button';
@@ -85,6 +87,8 @@ export function Pago() {
   const [generandoSub, setGenerandoSub] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [pidiendoEmail, setPidiendoEmail] = useState(false);
+  const [validandoCobertura, setValidandoCobertura] = useState(false);
+  const navigate = useNavigate();
 
   // Polling mientras esperamos la confirmación. El backend consulta directo a
   // MP (no depende del webhook), así que esta función es la fuente de verdad
@@ -183,6 +187,19 @@ export function Pago() {
   }
 
   function clickPagar() {
+    // Gate pre-pago (nov 2026): validar edad + nacionalidad contra el backend
+    // antes de generar la preapproval. Si el lead ya fue validado (tiene flag
+    // local o DB) no re-preguntamos — pero por simplicidad siempre abrimos el
+    // modal si no hay leadId (sin leadId no podemos registrar). Cuando se
+    // aprueba, continuamos el flujo normal (email MP + checkout).
+    if (sesion.leadId && !sesion.bloqueado) {
+      setValidandoCobertura(true);
+      return;
+    }
+    if (sesion.bloqueado) {
+      navigate('/bloqueado');
+      return;
+    }
     const emailMp = sesion.emailPago;
     if (emailMp) {
       void irAlCheckout(emailMp);
@@ -311,6 +328,29 @@ export function Pago() {
             setSession({ emailPago: email });
             setPidiendoEmail(false);
             void irAlCheckout(email);
+          }}
+        />
+      ) : null}
+
+      {validandoCobertura && sesion.leadId ? (
+        <ValidacionCoberturaModal
+          leadId={sesion.leadId}
+          onCerrar={() => setValidandoCobertura(false)}
+          onAprobado={() => {
+            setValidandoCobertura(false);
+            // Avanza al flujo real: si ya tenemos email MP vamos directo al
+            // checkout; sino abrimos el popup de email y después disparamos.
+            const emailMp = sesion.emailPago;
+            if (emailMp) {
+              void irAlCheckout(emailMp);
+            } else {
+              setPidiendoEmail(true);
+            }
+          }}
+          onRechazado={(motivo) => {
+            setValidandoCobertura(false);
+            setSession({ bloqueado: true, motivoBloqueo: motivo });
+            navigate('/bloqueado');
           }}
         />
       ) : null}
