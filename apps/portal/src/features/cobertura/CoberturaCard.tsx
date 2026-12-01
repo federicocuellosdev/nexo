@@ -71,9 +71,10 @@ export function CoberturaCard({ plan, estado, proximoVencimiento, bajaSolicitada
 
       {/* Línea con vencimiento. Con baja solicitada, el copy aclara que la
           fecha es el fin de la cobertura disponible y no la próxima cuota —
-          así no queda confuso que el sistema todavía "va a cobrar". */}
+          así no queda confuso que el sistema todavía "va a cobrar". Tono
+          warn-700 para que lea como aviso, no como info neutra. */}
       <div className="border-t border-ink-100 pt-4">
-        <span className="text-sm text-ink-500">
+        <span className={bajaSolicitada ? 'text-sm font-medium text-warn-700' : 'text-sm text-ink-500'}>
           {bajaSolicitada
             ? `Cobertura disponible hasta el ${proximoVencimiento} (baja solicitada)`
             : `Vence el ${proximoVencimiento}`}
