@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { FormEvent } from 'react';
 import * as RadixDialog from '@radix-ui/react-dialog';
-import { ShieldCheck, X } from 'lucide-react';
+import * as RadixSelect from '@radix-ui/react-select';
+import { Check, ChevronDown, ChevronUp, ShieldCheck, X } from 'lucide-react';
 import { Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { validarCobertura } from '@/lib/api';
@@ -11,8 +12,6 @@ export interface ValidacionCoberturaModalProps {
   fechaNacimientoInicial?: string;
   emailMpInicial?: string;
   onCerrar: () => void;
-  /** El usuario pasó las 3 pantallas. Recibe la fecha de nacimiento (ya
-   *  validada) y el email de MP para disparar el checkout. */
   onAprobado: (datos: { fechaNacimiento: string; emailMp: string }) => void;
   onRechazado: (motivo: 'edad' | 'nacionalidad' | 'ambos' | 'desconocido') => void;
 }
@@ -24,7 +23,6 @@ const MESES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
 ];
 
-/** `2026-05-15` → { dia: '15', mes: '05', anio: '2026' } */
 function partirFecha(iso: string): { dia: string; mes: string; anio: string } {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return { dia: '', mes: '', anio: '' };
   const [anio, mes, dia] = iso.split('-');
@@ -37,8 +35,6 @@ function armarFecha(dia: string, mes: string, anio: string): string | null {
   const m = Number(mes);
   const y = Number(anio);
   if (!Number.isInteger(d) || !Number.isInteger(m) || !Number.isInteger(y)) return null;
-  // Validación calendar: new Date de UTC comparado contra los componentes
-  // detecta "31 de febrero" → se vuelve 3 de marzo, descartamos.
   const fecha = new Date(Date.UTC(y, m - 1, d));
   if (
     fecha.getUTCFullYear() !== y ||
@@ -51,16 +47,70 @@ function armarFecha(dia: string, mes: string, anio: string): string | null {
 }
 
 /**
- * Wizard pre-pago (reglas nov 2026): 3 preguntas sencillas antes de generar
- * la preapproval en MP.
+ * Dropdown con el look del design system — mismo h-11, borde ink-200, hover
+ * ink-300 y focus marca-500 que `<Input>`. Usa Radix Select para evitar la UI
+ * nativa del browser (que no se puede estilar y rompe el diseño del modal).
+ */
+interface SelectDesplegableProps {
+  valor: string;
+  onValor: (v: string) => void;
+  placeholder: string;
+  'aria-label'?: string;
+  children: ReactNode;
+}
+function SelectDesplegable({ valor, onValor, placeholder, children, ...resto }: SelectDesplegableProps) {
+  return (
+    <RadixSelect.Root value={valor} onValueChange={onValor}>
+      <RadixSelect.Trigger
+        aria-label={resto['aria-label']}
+        className="flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-campo border border-ink-200 bg-white px-3 text-base text-ink-900 transition-colors duration-200 ease-out-quart hover:border-ink-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-marca-500 data-[placeholder]:text-ink-400"
+      >
+        <RadixSelect.Value placeholder={placeholder} />
+        <RadixSelect.Icon className="text-ink-500">
+          <ChevronDown size={16} aria-hidden="true" />
+        </RadixSelect.Icon>
+      </RadixSelect.Trigger>
+      <RadixSelect.Portal>
+        <RadixSelect.Content
+          position="popper"
+          sideOffset={6}
+          className="z-[60] overflow-hidden rounded-card border border-ink-200 bg-white shadow-flotante"
+        >
+          <RadixSelect.ScrollUpButton className="flex h-6 cursor-default items-center justify-center bg-white text-ink-500">
+            <ChevronUp size={14} aria-hidden="true" />
+          </RadixSelect.ScrollUpButton>
+          <RadixSelect.Viewport className="max-h-[260px] p-1">
+            {children}
+          </RadixSelect.Viewport>
+          <RadixSelect.ScrollDownButton className="flex h-6 cursor-default items-center justify-center bg-white text-ink-500">
+            <ChevronDown size={14} aria-hidden="true" />
+          </RadixSelect.ScrollDownButton>
+        </RadixSelect.Content>
+      </RadixSelect.Portal>
+    </RadixSelect.Root>
+  );
+}
+
+function ItemSelect({ value, children }: { value: string; children: ReactNode }) {
+  return (
+    <RadixSelect.Item
+      value={value}
+      className="relative flex cursor-pointer select-none items-center rounded-campo px-7 py-2 text-sm text-ink-900 outline-none data-[highlighted]:bg-marca-50 data-[highlighted]:text-marca-800 data-[state=checked]:font-semibold"
+    >
+      <RadixSelect.ItemText>{children}</RadixSelect.ItemText>
+      <RadixSelect.ItemIndicator className="absolute left-2 inline-flex items-center justify-center">
+        <Check size={14} aria-hidden="true" />
+      </RadixSelect.ItemIndicator>
+    </RadixSelect.Item>
+  );
+}
+
+/**
+ * Wizard pre-pago: 3 preguntas simples antes de generar la preapproval.
  *
- *   1. ¿Cuál es tu fecha de nacimiento? — día/mes/año en 3 selects separados.
- *   2. ¿Cuál es tu nacionalidad?         — argentino sí/no.
- *   3. ¿Cuál es tu email de Mercado Pago? — solo si (1) y (2) aprueban edad
- *                                           [18,55] + argentino.
- *
- * Backend es fuente de verdad: calcula edad y persiste bloqueo + lista_negra.
- * Si rechaza, cerramos y el caller redirige a /bloqueado con copy genérico.
+ *   1. ¿Cuál es tu fecha de nacimiento?   — día/mes/año en selects custom.
+ *   2. ¿Sos argentino?                    — sí/no.
+ *   3. ¿Cuál es tu email de Mercado Pago? — solo si (1) y (2) aprueban.
  */
 export function ValidacionCoberturaModal({
   leadId,
@@ -80,9 +130,6 @@ export function ValidacionCoberturaModal({
   const [error, setError] = useState<string | undefined>();
   const [enviando, setEnviando] = useState(false);
 
-  // Rango razonable: hasta 100 años atrás. Más chico que eso en la UI
-  // confunde (nadie espera opciones hasta 1900), pero no filtramos acá —
-  // la validación de edad [18,55] la hace el backend al confirmar.
   const anios = useMemo(() => {
     const actual = new Date().getFullYear();
     const lista: string[] = [];
@@ -122,7 +169,6 @@ export function ValidacionCoberturaModal({
     }
     const fechaIso = armarFecha(dia, mes, anio);
     if (!fechaIso) {
-      // Defensa: no debería pasar — si pasó, volvemos al paso 1.
       setError('Volvé al paso anterior para corregir la fecha.');
       setPaso('fecha');
       return;
@@ -170,11 +216,10 @@ export function ValidacionCoberturaModal({
         ? '¿Sos argentino?'
         : '¿Cuál es tu email de Mercado Pago?';
 
-  // Estilo compartido para los <select> de día/mes/año. Mantiene la misma
-  // altura (h-11) e identidad visual que `<Input>` para no romper la
-  // consistencia del formulario.
-  const claseSelect =
-    'h-11 w-full rounded-campo border border-ink-200 bg-white px-3 text-base text-ink-900 transition-colors duration-200 ease-out-quart hover:border-ink-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-marca-500 disabled:cursor-not-allowed disabled:opacity-50';
+  // Clase compartida para botones secundarios "Volver" alineados con el
+  // primario. Mismo h-11 que el Button de design system.
+  const claseSecundario =
+    'inline-flex h-11 flex-1 cursor-pointer items-center justify-center rounded-pill border border-ink-200 bg-white px-5 text-base font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-50';
 
   return (
     <RadixDialog.Root
@@ -194,9 +239,6 @@ export function ValidacionCoberturaModal({
             <X size={18} aria-hidden="true" />
           </RadixDialog.Close>
 
-          {/* Header con separador inferior: bloque visual propio donde vive
-              el icono, la pregunta y el contador de paso. La línea divisoria
-              hace que el formulario de abajo lea como una sección distinta. */}
           <div className="flex flex-col items-center gap-3 border-b border-ink-100 px-6 pt-8 pb-6 text-center">
             <span className="inline-flex size-14 items-center justify-center rounded-pill bg-marca-50 text-marca-700">
               <ShieldCheck size={26} aria-hidden="true" />
@@ -214,69 +256,27 @@ export function ValidacionCoberturaModal({
 
           {paso === 'fecha' ? (
             <form onSubmit={siguientePaso1} noValidate className="flex flex-col">
-              {/* Cuerpo: grid asimétrico — Mes ocupa el doble que Día y Año
-                  porque sus opciones ('Septiembre', 'Noviembre') son las
-                  más largas y en 1fr quedaba cortado. */}
               <div className="flex flex-col gap-5 px-6 py-6">
                 <div className="grid grid-cols-[1fr_2fr_1.2fr] gap-3">
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor="val-dia" className="text-xs font-medium text-ink-700">
-                      Día
-                    </label>
-                    <select
-                      id="val-dia"
-                      value={dia}
-                      onChange={(e) => {
-                        setDia(e.target.value);
-                        if (error) setError(undefined);
-                      }}
-                      className={claseSelect}
-                    >
-                      <option value="">Día</option>
-                      {dias.map((d) => (
-                        <option key={d} value={d}>{Number(d)}</option>
-                      ))}
-                    </select>
+                    <label className="text-xs font-medium text-ink-700">Día</label>
+                    <SelectDesplegable valor={dia} onValor={(v) => { setDia(v); if (error) setError(undefined); }} placeholder="Día" aria-label="Día">
+                      {dias.map((d) => <ItemSelect key={d} value={d}>{Number(d)}</ItemSelect>)}
+                    </SelectDesplegable>
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor="val-mes" className="text-xs font-medium text-ink-700">
-                      Mes
-                    </label>
-                    <select
-                      id="val-mes"
-                      value={mes}
-                      onChange={(e) => {
-                        setMes(e.target.value);
-                        if (error) setError(undefined);
-                      }}
-                      className={claseSelect}
-                    >
-                      <option value="">Mes</option>
+                    <label className="text-xs font-medium text-ink-700">Mes</label>
+                    <SelectDesplegable valor={mes} onValor={(v) => { setMes(v); if (error) setError(undefined); }} placeholder="Mes" aria-label="Mes">
                       {MESES.map((nombre, idx) => (
-                        <option key={nombre} value={String(idx + 1).padStart(2, '0')}>
-                          {nombre}
-                        </option>
+                        <ItemSelect key={nombre} value={String(idx + 1).padStart(2, '0')}>{nombre}</ItemSelect>
                       ))}
-                    </select>
+                    </SelectDesplegable>
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor="val-anio" className="text-xs font-medium text-ink-700">
-                      Año
-                    </label>
-                    <select
-                      id="val-anio"
-                      value={anio}
-                      onChange={(e) => {
-                        setAnio(e.target.value);
-                        if (error) setError(undefined);
-                      }}
-                      className={claseSelect}
-                    >
-                      <option value="">Año</option>
-                      {anios.map((y) => (
-                        <option key={y} value={y}>{y}</option>
-                      ))}
-                    </select>
+                    <label className="text-xs font-medium text-ink-700">Año</label>
+                    <SelectDesplegable valor={anio} onValor={(v) => { setAnio(v); if (error) setError(undefined); }} placeholder="Año" aria-label="Año">
+                      {anios.map((y) => <ItemSelect key={y} value={y}>{y}</ItemSelect>)}
+                    </SelectDesplegable>
                   </div>
                 </div>
                 {error ? (
@@ -285,12 +285,8 @@ export function ValidacionCoberturaModal({
                   </p>
                 ) : null}
               </div>
-              {/* Footer de acciones: separador superior + background sutil
-                  para distinguir la zona de botones del formulario. */}
-              <div className="flex flex-col gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
-                <Button type="submit" ancho="full" tamano="lg">
-                  Siguiente
-                </Button>
+              <div className="flex gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
+                <Button type="submit" ancho="full" tamano="lg">Siguiente</Button>
               </div>
             </form>
           ) : paso === 'nacionalidad' ? (
@@ -328,56 +324,45 @@ export function ValidacionCoberturaModal({
                   </p>
                 ) : null}
               </div>
-              <div className="flex flex-col gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
+              <div className="flex gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
+                <button type="button" onClick={volver} disabled={enviando} className={claseSecundario}>
+                  Volver
+                </button>
                 <Button type="submit" ancho="full" tamano="lg" disabled={enviando}>
                   {enviando ? 'Validando…' : 'Siguiente'}
                 </Button>
-                <button
-                  type="button"
-                  onClick={volver}
-                  disabled={enviando}
-                  className="text-sm text-ink-500 underline-offset-2 hover:underline disabled:opacity-50"
-                >
-                  Volver
-                </button>
               </div>
             </form>
           ) : (
             <form onSubmit={siguientePaso3} noValidate className="flex flex-col">
               <div className="flex flex-col gap-5 px-6 py-6">
-                <div className="flex flex-col gap-1.5">
-                  <Input
-                    id="validacion-email-mp"
-                    type="email"
-                    inputMode="email"
-                    autoComplete="email"
-                    autoFocus
-                    placeholder="tu-email@example.com"
-                    value={emailMp}
-                    invalido={error !== undefined}
-                    onChange={(evento) => {
-                      setEmailMp(evento.target.value);
-                      if (error) setError(undefined);
-                    }}
-                  />
-                </div>
+                <Input
+                  id="validacion-email-mp"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  autoFocus
+                  placeholder="tu-email@example.com"
+                  value={emailMp}
+                  invalido={error !== undefined}
+                  onChange={(evento) => {
+                    setEmailMp(evento.target.value);
+                    if (error) setError(undefined);
+                  }}
+                />
                 {error ? (
                   <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
                     {error}
                   </p>
                 ) : null}
               </div>
-              <div className="flex flex-col gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
+              <div className="flex gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
+                <button type="button" onClick={volver} className={claseSecundario}>
+                  Volver
+                </button>
                 <Button type="submit" ancho="full" tamano="lg">
                   Continuar al pago
                 </Button>
-                <button
-                  type="button"
-                  onClick={volver}
-                  className="text-sm text-ink-500 underline-offset-2 hover:underline"
-                >
-                  Volver
-                </button>
               </div>
             </form>
           )}
