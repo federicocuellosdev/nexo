@@ -348,20 +348,15 @@ export function Pago() {
       {validandoCobertura && sesion.leadId ? (
         <ValidacionCoberturaModal
           leadId={sesion.leadId}
+          emailMpInicial={sesion.emailPago ?? ''}
           onCerrar={() => setValidandoCobertura(false)}
-          onAprobado={() => {
+          onAprobado={({ emailMp }) => {
             setValidandoCobertura(false);
-            // Marcamos el flag en sesión así futuros Pagar (ej. si cerró y
-            // volvió) no re-abren el modal — es una validación por lead.
-            setSession({ validacionCoberturaOk: true });
-            // Avanza al flujo real: si ya tenemos email MP vamos directo al
-            // checkout; sino abrimos el popup de email y después disparamos.
-            const emailMp = sesion.emailPago;
-            if (emailMp) {
-              void irAlCheckout(emailMp);
-            } else {
-              setPidiendoEmail(true);
-            }
+            // Marcamos la validación como cumplida y persistimos el email
+            // de MP en la sesión — el modal ya incluye el step del email,
+            // así reemplaza al popup separado que había antes.
+            setSession({ validacionCoberturaOk: true, emailPago: emailMp });
+            void irAlCheckout(emailMp);
           }}
           onRechazado={(motivo) => {
             setValidandoCobertura(false);
