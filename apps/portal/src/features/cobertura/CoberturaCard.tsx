@@ -12,6 +12,10 @@ export interface CoberturaCardProps {
   estado: EstadoCuenta;
   /** Fecha ficticia ya formateada para mostrar. */
   proximoVencimiento: string;
+  /** Si está seteado, el usuario pidió la baja y la cobertura corre hasta
+   *  `proximoVencimiento`. Cambia el copy ("Cobertura disponible hasta el X
+   *  (baja solicitada)") para que no se lea como "próxima cuota a cobrar". */
+  bajaSolicitada?: boolean;
   /** Acción adicional a renderizar inmediatamente debajo de "Ver mi cobertura".
    *  /inicio lo usa para colgar "Descargar credencial" dentro de la misma
    *  tarjeta, así las dos acciones se leen como una pila continua. */
@@ -32,7 +36,7 @@ export interface CoberturaCardProps {
  * una grilla— y acá la tarjeta está sola, no compitiendo con hermanas. El
  * `ring-marca-100` dice "esto importa", que es otra cosa.
  */
-export function CoberturaCard({ plan, estado, proximoVencimiento, accionExtra }: CoberturaCardProps) {
+export function CoberturaCard({ plan, estado, proximoVencimiento, bajaSolicitada = false, accionExtra }: CoberturaCardProps) {
   return (
     // Card `gap-5` para header/precio/CTA principal; los CTAs secundarios
     // van agrupados en un wrapper con gap-2 (ver `accionExtra`) para que
@@ -65,10 +69,15 @@ export function CoberturaCard({ plan, estado, proximoVencimiento, accionExtra }:
         <CoberturaEstado estado={estado} />
       </div>
 
-      {/* Línea con vencimiento (el precio se omite — ya lo vieron al pagar,
-          acá importa cuándo arranca la próxima cuota, no cuánto es). */}
+      {/* Línea con vencimiento. Con baja solicitada, el copy aclara que la
+          fecha es el fin de la cobertura disponible y no la próxima cuota —
+          así no queda confuso que el sistema todavía "va a cobrar". */}
       <div className="border-t border-ink-100 pt-4">
-        <span className="text-sm text-ink-500">{`Vence el ${proximoVencimiento}`}</span>
+        <span className="text-sm text-ink-500">
+          {bajaSolicitada
+            ? `Cobertura disponible hasta el ${proximoVencimiento} (baja solicitada)`
+            : `Vence el ${proximoVencimiento}`}
+        </span>
       </div>
 
       {estado === 'pagadoSinPerfil' ? (

@@ -274,6 +274,7 @@ export function Inicio() {
             plan={plan}
             estado={estado}
             proximoVencimiento={vencimiento}
+            bajaSolicitada={Boolean(sesion.cancelRequestedAt)}
             accionExtra={
               <>
                 {credencial ? (

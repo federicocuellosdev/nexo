@@ -185,7 +185,11 @@ export function Coberturas() {
                     <CoberturaEstado estado={estado} />
                   </div>
                   {vencimiento ? (
-                    <p className="text-sm text-ink-500">{`Próxima cuota: ${vencimiento}`}</p>
+                    <p className="text-sm text-ink-500">
+                      {sesion.cancelRequestedAt
+                        ? `Cobertura disponible hasta el ${vencimiento} (baja solicitada)`
+                        : `Próxima cuota: ${vencimiento}`}
+                    </p>
                   ) : null}
                 </div>
               </div>
