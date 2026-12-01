@@ -20,19 +20,13 @@ import { CoberturaEstado } from '@/features/cobertura/CoberturaEstado';
 import { AvisoCancelacion } from '@/features/cobertura/AvisoCancelacion';
 import { derivarEstado } from '@/lib/estado';
 import { setSession, useSession, type TipoItem } from '@/mock/session';
-import { crearSuscripcion } from '@/lib/api';
-import { DialogoEmailMercadoPago } from '@/features/pago/DialogoEmailMercadoPago';
+import { usePagoFlow } from '@/features/pago/usePagoFlow';
 import { Card } from '@/ui/Card';
 import { CardHero } from '@/ui/CardHero';
 import { Icon } from '@/ui/Icon';
 import { Money } from '@/ui/Money';
 import { Chip } from '@/ui/Chip';
 import { Button, clasesBoton } from '@/ui/Button';
-
-interface Pendiente {
-  tipo: TipoItem;
-  id: string;
-}
 
 export function Planes() {
   const sesion = useSession();
@@ -41,62 +35,22 @@ export function Planes() {
   const contratados = productosContratados(sesion);
   const estado = derivarEstado(sesion);
   const vencimiento = proximoVencimiento(sesion);
-  // Guarda el item que el usuario eligió contratar mientras el popup de
-  // Mercado Pago está abierto. Al confirmar se dispara `elegir()` con estos
-  // datos y se navega al checkout.
-  const [pendiente, setPendiente] = useState<Pendiente | null>(null);
   // Con cobertura activa la grilla de planes queda oculta por default; solo
   // la revelamos al tocar 'Subir de plan'. Sin cobertura la mostramos directo
   // porque elegir plan ES la tarea principal de la pantalla.
   const [mostrarPlanes, setMostrarPlanes] = useState(false);
+  // Flujo de pago unificado: el hook maneja el modal wizard (fecha +
+  // nacionalidad + email) o el popup de email solo, según el estado del lead.
+  const { iniciarPago, modales: modalesPago } = usePagoFlow();
 
-  /**
-   * Con el perfil ya completo no hace falta volver a pasar por la bienvenida:
-   * el usuario sabe qué contrata y solo le falta pagar (spec §6). Crea el
-   * preapproval, abre el checkout de MP en una pestaña nueva y navega a /pago
-   * — que, al ver `pagoPendiente` en sesión, se hidrata directo en el estado
-   * "Esperando tu pago" con el spinner y el polling. Si MP está caído o no
-   * configurado, cae a /pago (mock) para no bloquear el flujo.
-   */
-  async function elegir(tipo: TipoItem, id: string, emailPago: string) {
-    setSession({ intent: { tipo, id }, emailPago });
-
-    const item =
-      tipo === 'plan'
-        ? buscarPlan(id)
-        : buscarProducto(id);
+  function elegir(tipo: TipoItem, id: string) {
+    setSession({ intent: { tipo, id } });
+    const item = tipo === 'plan' ? buscarPlan(id) : buscarProducto(id);
     if (!item) {
       void navegar(sesion.perfil !== undefined ? '/pago' : '/bienvenida');
       return;
     }
-
-    try {
-      const { preapprovalId, initPoint } = await crearSuscripcion({
-        planId: id,
-        planNombre: item.nombre,
-        monto: item.precio,
-        emailMp: emailPago,
-        leadId: sesion.leadId,
-      });
-      // Nueva pestaña: el checkout de MP vive en su dominio y el portal se
-      // queda abierto para que el usuario vuelva sin perder su estado.
-      window.open(initPoint, '_blank', 'noopener,noreferrer');
-      setSession({
-        pagoPendiente: {
-          preapprovalId,
-          tipo,
-          itemId: id,
-          nombre: item.nombre,
-          monto: item.precio,
-          emailMp: emailPago,
-          checkoutUrl: initPoint,
-        },
-      });
-      void navegar('/pago');
-    } catch (err) {
-      console.warn('[planes] no se pudo crear la suscripcion, cayendo al mock', err);
-      void navegar(sesion.perfil !== undefined ? '/pago' : '/bienvenida');
-    }
+    iniciarPago({ tipo, id, nombre: item.nombre, monto: item.precio });
   }
 
   return (
@@ -120,13 +74,7 @@ export function Planes() {
                 plan={plan}
                 destacado={plan.recomendado === true}
                 etiquetaCta="Contratar"
-                onCta={(elegido) => {
-                  if (sesion.emailPago) {
-                    void elegir('plan', elegido.slug, sesion.emailPago);
-                  } else {
-                    setPendiente({ tipo: 'plan', id: elegido.slug });
-                  }
-                }}
+                onCta={(elegido) => elegir('plan', elegido.slug)}
               />
             ))}
           </div>
@@ -134,13 +82,7 @@ export function Planes() {
       ) : mostrarPlanes ? (
         <PlanesComparativa
           activo={activo}
-          onElegir={(plan) => {
-            if (sesion.emailPago) {
-              void elegir('plan', plan.slug, sesion.emailPago);
-            } else {
-              setPendiente({ tipo: 'plan', id: plan.slug });
-            }
-          }}
+          onElegir={(plan) => elegir('plan', plan.slug)}
         />
       ) : (
         <section>
@@ -282,17 +224,7 @@ export function Planes() {
                       variante="secundario"
                       ancho="full"
                       disabled={!habilitado}
-                      onClick={
-                        habilitado
-                          ? () => {
-                              if (sesion.emailPago) {
-                                void elegir('producto', producto.id, sesion.emailPago);
-                              } else {
-                                setPendiente({ tipo: 'producto', id: producto.id });
-                              }
-                            }
-                          : undefined
-                      }
+                      onClick={habilitado ? () => elegir('producto', producto.id) : undefined}
                     >
                       Contratar
                     </Button>
@@ -304,15 +236,7 @@ export function Planes() {
         </div>
       </section>
 
-      {pendiente ? (
-        <DialogoEmailMercadoPago
-          onCerrar={() => setPendiente(null)}
-          onConfirmar={(email) => {
-            void elegir(pendiente.tipo, pendiente.id, email);
-            setPendiente(null);
-          }}
-        />
-      ) : null}
+      {modalesPago}
     </div>
   );
 }

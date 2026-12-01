@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { ArrowRight, ChevronDown, Download, LayoutGrid, Receipt, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { agregarOrden, getSession, setSession, useSession } from '@/mock/session';
-import { DialogoEmailMercadoPago } from '@/features/pago/DialogoEmailMercadoPago';
+import { usePagoFlow } from '@/features/pago/usePagoFlow';
 import { cn } from '@/lib/cn';
 import { saludo } from '@/lib/identidad';
 import { buscarPlan, buscarProducto } from '@/mock/planes';
@@ -12,7 +12,6 @@ import { portalUrl } from '@/lib/urls';
 import {
   buscarSuscripcionesPorEmail,
   consultarEstadoSuscripcion,
-  crearSuscripcion,
   enviarInvitacion,
   obtenerUltimoLead,
 } from '@/lib/api';
@@ -55,6 +54,7 @@ export function Inicio() {
   const { state } = useLocation();
   const estado = derivarEstado(sesion);
   const plan = planContratado(sesion);
+  const { iniciarPago, modales: modalesPagoInicio } = usePagoFlow();
   // `cobertura_hasta` del backend es la fuente de verdad (viene de la
   // preapproval MP). Si está, overridea el cálculo local (= último pago + 1
   // mes), que es solo una aproximación. Así banner amarillo, CoberturaCard
@@ -330,9 +330,20 @@ export function Inicio() {
               <Money monto={productoElegido.precio} />
             </div>
 
-            <Link to="/pago" className={clasesBoton({ ancho: 'full' })}>
+            <button
+              type="button"
+              onClick={() =>
+                iniciarPago({
+                  tipo: 'producto',
+                  id: productoElegido.id,
+                  nombre: productoElegido.nombre,
+                  monto: productoElegido.precio,
+                })
+              }
+              className={clasesBoton({ ancho: 'full' })}
+            >
               Terminar de pagar
-            </Link>
+            </button>
           </Card>
         ) : (
           // Jerarquizado como la banda de "Completá tu perfil" en /cuenta:
@@ -463,11 +474,19 @@ export function Inicio() {
                   de beneficios (fondo blanco + ring marca + texto oscuro),
                   para que se lea como "la acción que te desbloquea todo lo
                   de arriba". Link full-card: toda la pastilla es clickeable. */}
-              {faltaTerminarCompra ? (
-                <Link
-                  to="/pago"
+              {faltaTerminarCompra && planElegido ? (
+                <button
+                  type="button"
                   data-elevar
-                  className="group flex items-center justify-between gap-3 rounded-card bg-white p-5 shadow-card ring-2 ring-marca-500 transition-colors hover:bg-marca-50"
+                  onClick={() =>
+                    iniciarPago({
+                      tipo: 'plan',
+                      id: planElegido.slug,
+                      nombre: planElegido.nombre,
+                      monto: planElegido.precio * (1 + (sesion.familiares ?? 0)),
+                    })
+                  }
+                  className="group flex items-center justify-between gap-3 rounded-card bg-white p-5 text-left shadow-card ring-2 ring-marca-500 transition-colors hover:bg-marca-50 cursor-pointer"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-marca-700">Terminar de pagar</p>
@@ -479,7 +498,7 @@ export function Inicio() {
                   >
                     <ArrowRight size={20} strokeWidth={1.75} />
                   </span>
-                </Link>
+                </button>
               ) : null}
             </div>
           </section>
@@ -596,12 +615,29 @@ export function Inicio() {
               </p>
             </div>
 
-            <Link
-              to={tieneIntent ? '/pago' : '/planes'}
-              className="inline-flex h-11 cursor-pointer items-center justify-center rounded-pill bg-white px-6 text-base font-medium text-marca-700 shadow-suave transition-colors duration-200 ease-out-expo hover:bg-ink-50 motion-safe:active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              {tieneIntent ? 'Terminar de pagar' : 'Contratar ahora'}
-            </Link>
+            {tieneIntent ? (
+              <button
+                type="button"
+                onClick={() =>
+                  iniciarPago({
+                    tipo: 'plan',
+                    id: planCta.slug,
+                    nombre: planCta.nombre,
+                    monto: planCta.precio * (1 + (sesion.familiares ?? 0)),
+                  })
+                }
+                className="inline-flex h-11 cursor-pointer items-center justify-center rounded-pill bg-white px-6 text-base font-medium text-marca-700 shadow-suave transition-colors duration-200 ease-out-expo hover:bg-ink-50 motion-safe:active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                Terminar de pagar
+              </button>
+            ) : (
+              <Link
+                to="/planes"
+                className="inline-flex h-11 cursor-pointer items-center justify-center rounded-pill bg-white px-6 text-base font-medium text-marca-700 shadow-suave transition-colors duration-200 ease-out-expo hover:bg-ink-50 motion-safe:active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                Contratar ahora
+              </Link>
+            )}
           </section>
         );
       })() : null}
@@ -620,6 +656,8 @@ export function Inicio() {
           }}
         />
       ) : null}
+
+      {modalesPagoInicio}
     </div>
   );
 }
@@ -642,49 +680,9 @@ interface PlanPendienteCardProps {
  */
 function PlanPendienteCard({ plan, familiares, onFamiliaresChange }: PlanPendienteCardProps) {
   const [coberturasAbiertas, setCoberturasAbiertas] = useState(false);
-  const [pidiendoEmailMp, setPidiendoEmailMp] = useState(false);
-  const navegar = useNavigate();
   const titulares = 1 + familiares;
   const precioTotal = plan.precio * titulares;
-
-  /**
-   * Crea la suscripción en MP, abre el checkout en una pestaña nueva y navega
-   * a /pago — que, al ver `pagoPendiente` en sesión, se hidrata directo en el
-   * estado "Esperando tu pago". Si MP está caído o devuelve 503 (no
-   * configurado), cae al mock `/pago` para que el flujo no quede bloqueado.
-   */
-  async function irAlCheckout(emailMp: string) {
-    try {
-      const { preapprovalId, initPoint } = await crearSuscripcion({
-        planId: plan.slug,
-        planNombre: plan.nombre,
-        monto: precioTotal,
-        emailMp,
-        leadId: getSession().leadId,
-      });
-      // Nueva pestaña: el checkout de MP vive en su dominio y el portal se
-      // queda abierto para que la persona vuelva acá al terminar/cancelar
-      // sin perder su estado (familiares seleccionados, sesión, etc.).
-      // `noopener,noreferrer` por seguridad: la pestaña hija no debe tener
-      // acceso al `window.opener` del portal.
-      window.open(initPoint, '_blank', 'noopener,noreferrer');
-      setSession({
-        pagoPendiente: {
-          preapprovalId,
-          tipo: 'plan',
-          itemId: plan.slug,
-          nombre: plan.nombre,
-          monto: precioTotal,
-          emailMp,
-          checkoutUrl: initPoint,
-        },
-      });
-      void navegar('/pago');
-    } catch (err) {
-      console.warn('[inicio] no se pudo crear la suscripcion, cayendo al mock', err);
-      void navegar('/pago');
-    }
-  }
+  const { iniciarPago, modales: modalesPago } = usePagoFlow();
 
   // Contador sobre el gradient: botón translúcido blanco, texto blanco, hover
   // más opaco. Mantiene el mismo pattern de aro circular que el contador de
@@ -757,16 +755,14 @@ function PlanPendienteCard({ plan, familiares, onFamiliaresChange }: PlanPendien
               asegura 7.98:1 de contraste contra el blanco (AAA). */}
           <button
             type="button"
-            onClick={() => {
-              // Si ya hay emailPago en sesión, saltamos el popup y creamos la
-              // suscripción directo. Si no, lo pedimos primero.
-              const emailMp = getSession().emailPago;
-              if (emailMp) {
-                void irAlCheckout(emailMp);
-              } else {
-                setPidiendoEmailMp(true);
-              }
-            }}
+            onClick={() =>
+              iniciarPago({
+                tipo: 'plan',
+                id: plan.slug,
+                nombre: plan.nombre,
+                monto: precioTotal,
+              })
+            }
             className="inline-flex h-11 cursor-pointer items-center justify-center rounded-pill bg-white px-5 text-base font-medium text-marca-700 shadow-suave transition-colors duration-200 ease-out-expo hover:bg-ink-50 motion-safe:active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:mt-auto"
           >
             Terminar de pagar
@@ -884,19 +880,7 @@ function PlanPendienteCard({ plan, familiares, onFamiliaresChange }: PlanPendien
         </div>
       </div>
 
-      {pidiendoEmailMp ? (
-        <DialogoEmailMercadoPago
-          // Siempre vacío: no asumimos que el email de contacto es el mismo
-          // que el de MercadoPago (es justamente lo que el popup pide).
-          valorInicial=""
-          onCerrar={() => setPidiendoEmailMp(false)}
-          onConfirmar={(email) => {
-            setSession({ emailPago: email });
-            setPidiendoEmailMp(false);
-            void irAlCheckout(email);
-          }}
-        />
-      ) : null}
+      {modalesPago}
     </Card>
   );
 }

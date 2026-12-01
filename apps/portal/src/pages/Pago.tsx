@@ -11,11 +11,9 @@ import {
 } from 'lucide-react';
 import { buscarPlan, buscarProducto } from '@/mock/planes';
 import { agregarOrden, setSession, useSession, type TipoItem } from '@/mock/session';
-import { ApiError, consultarEstadoSuscripcion, crearSuscripcion } from '@/lib/api';
+import { consultarEstadoSuscripcion } from '@/lib/api';
 import { formatearPrecio } from '@/lib/formato';
-import { DialogoEmailMercadoPago } from '@/features/pago/DialogoEmailMercadoPago';
-import { ValidacionCoberturaModal } from '@/features/pago/ValidacionCoberturaModal';
-import { useNavigate } from 'react-router';
+import { usePagoFlow } from '@/features/pago/usePagoFlow';
 import { Card } from '@/ui/Card';
 import { Money } from '@/ui/Money';
 import { Button, clasesBoton } from '@/ui/Button';
@@ -84,11 +82,7 @@ export function Pago() {
         }
       : { kind: 'resumen' },
   );
-  const [generandoSub, setGenerandoSub] = useState(false);
-  const [error, setError] = useState<string | undefined>();
-  const [pidiendoEmail, setPidiendoEmail] = useState(false);
-  const [validandoCobertura, setValidandoCobertura] = useState(false);
-  const navigate = useNavigate();
+  const { iniciarPago, iniciando: generandoSub, modales: modalesPago } = usePagoFlow();
 
   // Polling mientras esperamos la confirmación. El backend consulta directo a
   // MP (no depende del webhook), así que esta función es la fuente de verdad
@@ -151,74 +145,9 @@ export function Pago() {
     );
   }
 
-  async function irAlCheckout(emailMp: string) {
-    if (item === undefined) return;
-    setError(undefined);
-    setGenerandoSub(true);
-    try {
-      const { preapprovalId, initPoint } = await crearSuscripcion({
-        planId: item.id,
-        planNombre: item.nombre,
-        monto: item.monto,
-        emailMp,
-        leadId: sesion.leadId,
-      });
-      window.open(initPoint, '_blank', 'noopener,noreferrer');
-      // Persistir el pago pendiente en sesión: así cualquier pantalla puede
-      // seguir el estado (polling en /inicio) si el usuario cierra /pago.
-      setSession({
-        pagoPendiente: {
-          preapprovalId,
-          tipo: item.tipo,
-          itemId: item.id,
-          nombre: item.nombre,
-          monto: item.monto,
-          emailMp,
-          checkoutUrl: initPoint,
-        },
-      });
-      setEstado({ kind: 'esperando', preapprovalId, emailMp, checkoutUrl: initPoint });
-    } catch (err) {
-      console.error('[pago] no se pudo crear la suscripcion', err);
-      // Si el backend rechaza porque falta validación pre-pago (edad +
-      // nacionalidad), limpiamos el flag local — que estaba desactualizado
-      // respecto a la DB — y abrimos el modal. Caso típico: admin reseteó
-      // el lead y el sessionStorage todavía tenía validacionCoberturaOk=true.
-      if (err instanceof ApiError && err.cuerpo?.error === 'validacion_requerida') {
-        setSession({ validacionCoberturaOk: undefined });
-        setValidandoCobertura(true);
-        return;
-      }
-      if (err instanceof ApiError && err.cuerpo?.error === 'lead_bloqueado') {
-        setSession({ bloqueado: true });
-        navigate('/bloqueado');
-        return;
-      }
-      setError('No pudimos conectar con Mercado Pago. Probá de nuevo en un momento.');
-    } finally {
-      setGenerandoSub(false);
-    }
-  }
-
   function clickPagar() {
-    // Gate pre-pago (nov 2026): validar edad + nacionalidad contra el backend
-    // UNA SOLA VEZ por lead. Si ya validó (flag hidratado desde v3.leads.
-    // es_argentino + bloqueado=false), saltamos el modal y seguimos al flujo
-    // normal.
-    if (sesion.bloqueado) {
-      navigate('/bloqueado');
-      return;
-    }
-    if (sesion.leadId && !sesion.validacionCoberturaOk) {
-      setValidandoCobertura(true);
-      return;
-    }
-    const emailMp = sesion.emailPago;
-    if (emailMp) {
-      void irAlCheckout(emailMp);
-    } else {
-      setPidiendoEmail(true);
-    }
+    if (item === undefined) return;
+    iniciarPago({ tipo: item.tipo, id: item.id, nombre: item.nombre, monto: item.monto });
   }
 
   if (estado.kind === 'esperando') {
@@ -298,7 +227,7 @@ export function Pago() {
             </div>
             <button
               type="button"
-              onClick={() => setPidiendoEmail(true)}
+              onClick={() => setSession({ emailPago: undefined })}
               className="shrink-0 text-xs font-medium text-marca-600 underline underline-offset-2 hover:text-marca-700 cursor-pointer"
             >
               Cambiar
@@ -306,12 +235,6 @@ export function Pago() {
           </div>
         ) : null}
       </Card>
-
-      {error ? (
-        <p role="alert" className="mt-4 rounded-card bg-danger-50 px-4 py-3 text-sm text-danger-700 ring-1 ring-danger-200">
-          {error}
-        </p>
-      ) : null}
 
       <Button
         ancho="full"
@@ -334,37 +257,7 @@ export function Pago() {
         Se abre el checkout seguro de Mercado Pago en una pestaña nueva.
       </p>
 
-      {pidiendoEmail ? (
-        <DialogoEmailMercadoPago
-          onCerrar={() => setPidiendoEmail(false)}
-          onConfirmar={(email) => {
-            setSession({ emailPago: email });
-            setPidiendoEmail(false);
-            void irAlCheckout(email);
-          }}
-        />
-      ) : null}
-
-      {validandoCobertura && sesion.leadId ? (
-        <ValidacionCoberturaModal
-          leadId={sesion.leadId}
-          emailMpInicial={sesion.emailPago ?? ''}
-          onCerrar={() => setValidandoCobertura(false)}
-          onAprobado={({ emailMp }) => {
-            setValidandoCobertura(false);
-            // Marcamos la validación como cumplida y persistimos el email
-            // de MP en la sesión — el modal ya incluye el step del email,
-            // así reemplaza al popup separado que había antes.
-            setSession({ validacionCoberturaOk: true, emailPago: emailMp });
-            void irAlCheckout(emailMp);
-          }}
-          onRechazado={(motivo) => {
-            setValidandoCobertura(false);
-            setSession({ bloqueado: true, motivoBloqueo: motivo });
-            navigate('/bloqueado');
-          }}
-        />
-      ) : null}
+      {modalesPago}
     </div>
   );
 }
