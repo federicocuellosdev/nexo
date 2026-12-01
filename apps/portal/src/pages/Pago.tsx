@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { buscarPlan, buscarProducto } from '@/mock/planes';
 import { agregarOrden, setSession, useSession, type TipoItem } from '@/mock/session';
-import { consultarEstadoSuscripcion, crearSuscripcion } from '@/lib/api';
+import { ApiError, consultarEstadoSuscripcion, crearSuscripcion } from '@/lib/api';
 import { formatearPrecio } from '@/lib/formato';
 import { DialogoEmailMercadoPago } from '@/features/pago/DialogoEmailMercadoPago';
 import { ValidacionCoberturaModal } from '@/features/pago/ValidacionCoberturaModal';
@@ -180,6 +180,20 @@ export function Pago() {
       setEstado({ kind: 'esperando', preapprovalId, emailMp, checkoutUrl: initPoint });
     } catch (err) {
       console.error('[pago] no se pudo crear la suscripcion', err);
+      // Si el backend rechaza porque falta validación pre-pago (edad +
+      // nacionalidad), limpiamos el flag local — que estaba desactualizado
+      // respecto a la DB — y abrimos el modal. Caso típico: admin reseteó
+      // el lead y el sessionStorage todavía tenía validacionCoberturaOk=true.
+      if (err instanceof ApiError && err.cuerpo?.error === 'validacion_requerida') {
+        setSession({ validacionCoberturaOk: undefined });
+        setValidandoCobertura(true);
+        return;
+      }
+      if (err instanceof ApiError && err.cuerpo?.error === 'lead_bloqueado') {
+        setSession({ bloqueado: true });
+        navigate('/bloqueado');
+        return;
+      }
       setError('No pudimos conectar con Mercado Pago. Probá de nuevo en un momento.');
     } finally {
       setGenerandoSub(false);
