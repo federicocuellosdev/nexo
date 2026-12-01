@@ -1010,3 +1010,34 @@ leadsRouter.post('/leads/:id/cancelar-cobertura', async (req, res) => {
     coberturaHasta,
   });
 });
+
+// ============================================================================
+// Finalizar baja: limpia los flags de cancelación cuando el usuario vuelve a
+// contratar después de que vencio la cobertura. Resetea mp_status, preapproval,
+// cancel_requested_at y cobertura_hasta — así el flujo de alta nueva arranca
+// limpio y el frontend deja de mostrar el banner "contratá de nuevo".
+// ============================================================================
+
+leadsRouter.post('/leads/:id/finalizar-baja', async (req, res) => {
+  const id = req.params.id;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return res.status(400).json({ ok: false, error: 'id_invalido' });
+  }
+
+  const { error } = await supabaseAdmin
+    .schema('v3')
+    .from('leads')
+    .update({
+      cancel_requested_at: null,
+      cobertura_hasta: null,
+      mp_status: null,
+      mp_preapproval_id: null,
+    })
+    .eq('id', id);
+
+  if (error) {
+    console.error('[POST /leads/:id/finalizar-baja] db update error', error);
+    return res.status(500).json({ ok: false, error: 'db_update_error' });
+  }
+  return res.status(200).json({ ok: true });
+});
