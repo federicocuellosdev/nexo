@@ -25,7 +25,7 @@ import { CoberturaCard } from '@/features/cobertura/CoberturaCard';
 import { CredencialCard } from '@/features/credencial/CredencialCard';
 import { credencialDeLaSesion } from '@/features/credencial/datos';
 import { useCredencialDownload } from '@/features/credencial/useCredencialDownload';
-import { planContratado, proximoVencimiento } from '@/features/cobertura/contrataciones';
+import { formatearFecha as formatearFechaCorta, planContratado, proximoVencimiento } from '@/features/cobertura/contrataciones';
 import { descripcionDePrestacion, iconoDePrestacion } from '@/features/planes/iconoPrestacion';
 import { Card } from '@/ui/Card';
 import { Icon } from '@/ui/Icon';
@@ -61,7 +61,13 @@ export function Inicio() {
       day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC',
     });
   const plan = planContratado(sesion);
-  const vencimiento = proximoVencimiento(sesion);
+  // `cobertura_hasta` del backend es la fuente de verdad (viene de la
+  // preapproval MP). Si está, overridea el cálculo local (= último pago + 1
+  // mes), que es solo una aproximación. Así banner amarillo, CoberturaCard
+  // y credencial muestran la misma fecha.
+  const vencimiento = sesion.coberturaHasta
+    ? formatearFechaCorta(sesion.coberturaHasta)
+    : proximoVencimiento(sesion);
   const ultimos = sesion.ordenes.slice(0, 3);
   const credencial = credencialDeLaSesion(sesion);
 

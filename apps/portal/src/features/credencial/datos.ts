@@ -1,7 +1,7 @@
 import type { Session } from '@/mock/session';
 import { coberturaActiva } from '@/lib/estado';
 import { nombreVisible } from '@/lib/identidad';
-import { planContratado, proximoVencimiento } from '@/features/cobertura/contrataciones';
+import { formatearFecha, planContratado, proximoVencimiento } from '@/features/cobertura/contrataciones';
 import type { DatosCredencial } from '@/features/credencial/CredencialCard';
 
 /**
@@ -22,7 +22,12 @@ export function credencialDeLaSesion(sesion: Session): DatosCredencial | undefin
 
   const { numeroAfiliado } = sesion;
   const plan = planContratado(sesion);
-  const vigenteHasta = proximoVencimiento(sesion);
+  // `cobertura_hasta` (DB → session) es la fuente de verdad. Fallback al
+  // cálculo local sólo si no la hidratamos todavía (caso raro: pagó en esta
+  // pestaña y aún no refetcheamos).
+  const vigenteHasta = sesion.coberturaHasta
+    ? formatearFecha(sesion.coberturaHasta)
+    : proximoVencimiento(sesion);
   if (numeroAfiliado === undefined || plan === undefined || vigenteHasta === undefined) {
     return undefined;
   }
