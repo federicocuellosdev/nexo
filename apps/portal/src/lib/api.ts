@@ -118,6 +118,21 @@ export async function cancelarCobertura(leadId: string): Promise<RespuestaCancel
   return { cancelRequestedAt: data.cancelRequestedAt, coberturaHasta: data.coberturaHasta, yaEstaba: data.yaEstaba };
 }
 
+/**
+ * Finaliza la baja post-vencimiento: limpia los flags del lead
+ * (cancel_requested_at, cobertura_hasta, mp_status, mp_preapproval_id) para
+ * que el usuario pueda iniciar una contratación nueva desde cero.
+ */
+export async function finalizarBaja(leadId: string): Promise<void> {
+  const respuesta = await fetch(`${API_URL}/api/leads/${leadId}/finalizar-baja`, {
+    method: 'POST',
+  });
+  if (!respuesta.ok) {
+    const cuerpo = (await respuesta.json().catch(() => ({ ok: false, error: 'network' }))) as ErrorApi;
+    throw new ApiError(cuerpo, respuesta.status);
+  }
+}
+
 export interface PayloadValidacionCobertura {
   fechaNacimiento: string;    // YYYY-MM-DD
   esArgentino: boolean;

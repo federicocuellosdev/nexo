@@ -26,6 +26,7 @@ import { CredencialCard } from '@/features/credencial/CredencialCard';
 import { credencialDeLaSesion } from '@/features/credencial/datos';
 import { useCredencialDownload } from '@/features/credencial/useCredencialDownload';
 import { formatearFecha as formatearFechaCorta, planContratado, proximoVencimiento } from '@/features/cobertura/contrataciones';
+import { AvisoCancelacion } from '@/features/cobertura/AvisoCancelacion';
 import { descripcionDePrestacion, iconoDePrestacion } from '@/features/planes/iconoPrestacion';
 import { Card } from '@/ui/Card';
 import { Icon } from '@/ui/Icon';
@@ -53,13 +54,6 @@ export function Inicio() {
   const sesion = useSession();
   const { state } = useLocation();
   const estado = derivarEstado(sesion);
-  // Fecha "hoy" en zona Argentina (UTC-3, sin DST). Formato YYYY-MM-DD para
-  // comparar contra `coberturaHasta` que también es calendar date.
-  const hoyISO = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const formatearFecha = (iso: string) =>
-    new Date(iso + 'T12:00:00Z').toLocaleDateString('es-AR', {
-      day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC',
-    });
   const plan = planContratado(sesion);
   // `cobertura_hasta` del backend es la fuente de verdad (viene de la
   // preapproval MP). Si está, overridea el cálculo local (= último pago + 1
@@ -242,41 +236,10 @@ export function Inicio() {
         </p>
       ) : null}
 
-      {/* Banner cancelación pendiente: el usuario pidió baja pero todavía tiene
-          cobertura paga hasta `coberturaHasta`. Amarillo para que lea "aviso",
-          no "error". Si ya pasó la fecha, el bloque siguiente toma el relevo
-          con la invitación a re-contratar. */}
-      {sesion.cancelRequestedAt && sesion.coberturaHasta && sesion.coberturaHasta >= hoyISO ? (
-        <div
-          role="status"
-          className="flex flex-col gap-1 rounded-card bg-warn-50 px-4 py-3 text-sm text-warn-700 ring-1 ring-warn-500/40"
-        >
-          <p className="font-medium">Baja pedida — mantenés cobertura hasta el {formatearFecha(sesion.coberturaHasta)}</p>
-          <p className="text-warn-700/90">
-            Después de esa fecha dejás de tener acceso a las prestaciones. Si cambiás de opinión,
-            podés contratar de nuevo cuando quieras.
-          </p>
-        </div>
-      ) : null}
-
-      {/* Cobertura vencida post-cancelación: el usuario canceló y ya pasó la
-          fecha. Mostramos un CTA fuerte para re-contratar. Reemplaza visualmente
-          a la tarjeta de cobertura hoy activa — si cae acá, el `plan && vencimiento`
-          de abajo no debería renderizar la CoberturaCard porque el estado ya
-          viene como 'conCuentaSinPago' (sin ordenes pagadas vigentes). */}
-      {sesion.cancelRequestedAt && sesion.coberturaHasta && sesion.coberturaHasta < hoyISO ? (
-        <div className="flex flex-col items-start gap-3 rounded-card bg-ink-100 px-5 py-5 ring-1 ring-ink-200">
-          <p className="text-sm font-medium text-ink-900">
-            Tu cobertura venció el {formatearFecha(sesion.coberturaHasta)}
-          </p>
-          <p className="text-sm text-ink-600">
-            Para volver a acceder a las prestaciones, podés contratar nuevamente el plan.
-          </p>
-          <Link to="/planes" className={clasesBoton({ tamano: 'sm' })}>
-            Contratar de nuevo
-          </Link>
-        </div>
-      ) : null}
+      {/* Aviso de cancelación: componente compartido con /planes y /coberturas.
+          Null si no hay pedido de baja; banner amarillo si está vigente;
+          bloque gris con CTA re-contratar si ya venció. */}
+      <AvisoCancelacion />
 
       {/* Tu cobertura va PRIMERO. Antes abría "Novedades", que es contenido
           promocional: quien entra al portal viene a ver si está cubierto y

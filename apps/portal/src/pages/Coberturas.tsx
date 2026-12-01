@@ -10,6 +10,7 @@ import {
   proximoVencimiento,
 } from '@/features/cobertura/contrataciones';
 import { CoberturaEstado } from '@/features/cobertura/CoberturaEstado';
+import { AvisoCancelacion } from '@/features/cobertura/AvisoCancelacion';
 import { PlanPrestaciones } from '@/features/planes/PlanPrestaciones';
 import { Card } from '@/ui/Card';
 import { Icon } from '@/ui/Icon';
@@ -158,6 +159,8 @@ export function Coberturas() {
         <h1 className="text-2xl text-ink-950">Mis coberturas</h1>
         <p className="mt-1 text-sm text-ink-600">Lo que tenés contratado y cómo usarlo.</p>
       </div>
+
+      <AvisoCancelacion />
 
       {plan ? (
         <section aria-label="Plan contratado">

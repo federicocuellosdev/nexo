@@ -17,6 +17,7 @@ import { cn } from '@/lib/cn';
 import { iconoDeProducto } from '@/features/planes/iconoProducto';
 import { planContratado, productosContratados, proximoVencimiento } from '@/features/cobertura/contrataciones';
 import { CoberturaEstado } from '@/features/cobertura/CoberturaEstado';
+import { AvisoCancelacion } from '@/features/cobertura/AvisoCancelacion';
 import { derivarEstado } from '@/lib/estado';
 import { setSession, useSession, type TipoItem } from '@/mock/session';
 import { crearSuscripcion } from '@/lib/api';
@@ -104,6 +105,8 @@ export function Planes() {
         <h1 className="text-2xl text-ink-950">Planes y productos</h1>
         <p className="mt-1 text-sm text-ink-600">Cambiá de plan o sumá una cobertura adicional.</p>
       </div>
+
+      <AvisoCancelacion />
 
       {/* Sin cobertura: grilla clásica de PlanCard (elegir plan es la tarea).
           Con cobertura + 'Subir de plan' tocado: tabla comparativa. */}
