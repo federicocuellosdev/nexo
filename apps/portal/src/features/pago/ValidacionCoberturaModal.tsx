@@ -185,7 +185,7 @@ export function ValidacionCoberturaModal({
     >
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-ink-950/40 transition-opacity duration-200 ease-out-quart starting:opacity-0" />
-        <RadixDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card bg-white p-6 shadow-flotante transition-[opacity,transform] duration-250 ease-out-expo starting:opacity-0 motion-safe:starting:scale-95 motion-reduce:transition-[opacity] max-h-[85dvh]">
+        <RadixDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card bg-white shadow-flotante transition-[opacity,transform] duration-250 ease-out-expo starting:opacity-0 motion-safe:starting:scale-95 motion-reduce:transition-[opacity] max-h-[85dvh]">
           <RadixDialog.Close
             aria-label="Cerrar"
             disabled={enviando}
@@ -194,7 +194,10 @@ export function ValidacionCoberturaModal({
             <X size={18} aria-hidden="true" />
           </RadixDialog.Close>
 
-          <div className="mb-5 flex flex-col items-center gap-3 text-center">
+          {/* Header con separador inferior: bloque visual propio donde vive
+              el icono, la pregunta y el contador de paso. La línea divisoria
+              hace que el formulario de abajo lea como una sección distinta. */}
+          <div className="flex flex-col items-center gap-3 border-b border-ink-100 px-6 pt-8 pb-6 text-center">
             <span className="inline-flex size-14 items-center justify-center rounded-pill bg-marca-50 text-marca-700">
               <ShieldCheck size={26} aria-hidden="true" />
             </span>
@@ -204,117 +207,128 @@ export function ValidacionCoberturaModal({
             <RadixDialog.Description className="sr-only">
               Paso {numeroPaso} de {totalPasos}.
             </RadixDialog.Description>
-            <p className="text-xs text-ink-500">
+            <span className="inline-flex items-center rounded-pill bg-ink-50 px-2.5 py-0.5 text-xs font-medium text-ink-600 ring-1 ring-ink-200">
               Paso {numeroPaso} de {totalPasos}
-            </p>
+            </span>
           </div>
 
           {paso === 'fecha' ? (
-            <form onSubmit={siguientePaso1} noValidate className="flex flex-col gap-5">
-              <div className="grid grid-cols-3 gap-2">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="val-dia" className="text-xs font-medium text-ink-700">
-                    Día
-                  </label>
-                  <select
-                    id="val-dia"
-                    value={dia}
-                    onChange={(e) => {
-                      setDia(e.target.value);
-                      if (error) setError(undefined);
-                    }}
-                    className={claseSelect}
-                  >
-                    <option value="">Día</option>
-                    {dias.map((d) => (
-                      <option key={d} value={d}>{Number(d)}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="val-mes" className="text-xs font-medium text-ink-700">
-                    Mes
-                  </label>
-                  <select
-                    id="val-mes"
-                    value={mes}
-                    onChange={(e) => {
-                      setMes(e.target.value);
-                      if (error) setError(undefined);
-                    }}
-                    className={claseSelect}
-                  >
-                    <option value="">Mes</option>
-                    {MESES.map((nombre, idx) => (
-                      <option key={nombre} value={String(idx + 1).padStart(2, '0')}>
-                        {nombre}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="val-anio" className="text-xs font-medium text-ink-700">
-                    Año
-                  </label>
-                  <select
-                    id="val-anio"
-                    value={anio}
-                    onChange={(e) => {
-                      setAnio(e.target.value);
-                      if (error) setError(undefined);
-                    }}
-                    className={claseSelect}
-                  >
-                    <option value="">Año</option>
-                    {anios.map((y) => (
-                      <option key={y} value={y}>{y}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              {error ? (
-                <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
-                  {error}
-                </p>
-              ) : null}
-              <Button type="submit" ancho="full" tamano="lg">
-                Siguiente
-              </Button>
-            </form>
-          ) : paso === 'nacionalidad' ? (
-            <form onSubmit={siguientePaso2} noValidate className="flex flex-col gap-5">
-              <div className="flex gap-2">
-                {[
-                  { label: 'Sí', valor: true },
-                  { label: 'No', valor: false },
-                ].map((opcion) => {
-                  const seleccionado = esArgentino === opcion.valor;
-                  return (
-                    <button
-                      key={String(opcion.valor)}
-                      type="button"
-                      onClick={() => {
-                        setEsArgentino(opcion.valor);
+            <form onSubmit={siguientePaso1} noValidate className="flex flex-col">
+              {/* Cuerpo: grid asimétrico — Mes ocupa el doble que Día y Año
+                  porque sus opciones ('Septiembre', 'Noviembre') son las
+                  más largas y en 1fr quedaba cortado. */}
+              <div className="flex flex-col gap-5 px-6 py-6">
+                <div className="grid grid-cols-[1fr_2fr_1.2fr] gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="val-dia" className="text-xs font-medium text-ink-700">
+                      Día
+                    </label>
+                    <select
+                      id="val-dia"
+                      value={dia}
+                      onChange={(e) => {
+                        setDia(e.target.value);
                         if (error) setError(undefined);
                       }}
-                      aria-pressed={seleccionado}
-                      className={
-                        seleccionado
-                          ? 'flex-1 cursor-pointer rounded-campo border-2 border-marca-600 bg-marca-50 px-4 py-3 text-sm font-semibold text-marca-800 transition-colors'
-                          : 'flex-1 cursor-pointer rounded-campo border border-ink-200 bg-white px-4 py-3 text-sm font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50'
-                      }
+                      className={claseSelect}
                     >
-                      {opcion.label}
-                    </button>
-                  );
-                })}
+                      <option value="">Día</option>
+                      {dias.map((d) => (
+                        <option key={d} value={d}>{Number(d)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="val-mes" className="text-xs font-medium text-ink-700">
+                      Mes
+                    </label>
+                    <select
+                      id="val-mes"
+                      value={mes}
+                      onChange={(e) => {
+                        setMes(e.target.value);
+                        if (error) setError(undefined);
+                      }}
+                      className={claseSelect}
+                    >
+                      <option value="">Mes</option>
+                      {MESES.map((nombre, idx) => (
+                        <option key={nombre} value={String(idx + 1).padStart(2, '0')}>
+                          {nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="val-anio" className="text-xs font-medium text-ink-700">
+                      Año
+                    </label>
+                    <select
+                      id="val-anio"
+                      value={anio}
+                      onChange={(e) => {
+                        setAnio(e.target.value);
+                        if (error) setError(undefined);
+                      }}
+                      className={claseSelect}
+                    >
+                      <option value="">Año</option>
+                      {anios.map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {error ? (
+                  <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
+                    {error}
+                  </p>
+                ) : null}
               </div>
-              {error ? (
-                <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
-                  {error}
-                </p>
-              ) : null}
-              <div className="flex flex-col gap-2">
+              {/* Footer de acciones: separador superior + background sutil
+                  para distinguir la zona de botones del formulario. */}
+              <div className="flex flex-col gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
+                <Button type="submit" ancho="full" tamano="lg">
+                  Siguiente
+                </Button>
+              </div>
+            </form>
+          ) : paso === 'nacionalidad' ? (
+            <form onSubmit={siguientePaso2} noValidate className="flex flex-col">
+              <div className="flex flex-col gap-5 px-6 py-6">
+                <div className="flex gap-3">
+                  {[
+                    { label: 'Sí', valor: true },
+                    { label: 'No', valor: false },
+                  ].map((opcion) => {
+                    const seleccionado = esArgentino === opcion.valor;
+                    return (
+                      <button
+                        key={String(opcion.valor)}
+                        type="button"
+                        onClick={() => {
+                          setEsArgentino(opcion.valor);
+                          if (error) setError(undefined);
+                        }}
+                        aria-pressed={seleccionado}
+                        className={
+                          seleccionado
+                            ? 'flex-1 cursor-pointer rounded-campo border-2 border-marca-600 bg-marca-50 px-4 py-3 text-sm font-semibold text-marca-800 transition-colors'
+                            : 'flex-1 cursor-pointer rounded-campo border border-ink-200 bg-white px-4 py-3 text-sm font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50'
+                        }
+                      >
+                        {opcion.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {error ? (
+                  <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
+                    {error}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
                 <Button type="submit" ancho="full" tamano="lg" disabled={enviando}>
                   {enviando ? 'Validando…' : 'Siguiente'}
                 </Button>
@@ -329,29 +343,31 @@ export function ValidacionCoberturaModal({
               </div>
             </form>
           ) : (
-            <form onSubmit={siguientePaso3} noValidate className="flex flex-col gap-5">
-              <div className="flex flex-col gap-1.5">
-                <Input
-                  id="validacion-email-mp"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  autoFocus
-                  placeholder="tu-email@example.com"
-                  value={emailMp}
-                  invalido={error !== undefined}
-                  onChange={(evento) => {
-                    setEmailMp(evento.target.value);
-                    if (error) setError(undefined);
-                  }}
-                />
+            <form onSubmit={siguientePaso3} noValidate className="flex flex-col">
+              <div className="flex flex-col gap-5 px-6 py-6">
+                <div className="flex flex-col gap-1.5">
+                  <Input
+                    id="validacion-email-mp"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    autoFocus
+                    placeholder="tu-email@example.com"
+                    value={emailMp}
+                    invalido={error !== undefined}
+                    onChange={(evento) => {
+                      setEmailMp(evento.target.value);
+                      if (error) setError(undefined);
+                    }}
+                  />
+                </div>
+                {error ? (
+                  <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
+                    {error}
+                  </p>
+                ) : null}
               </div>
-              {error ? (
-                <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
-                  {error}
-                </p>
-              ) : null}
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2 border-t border-ink-100 bg-ink-50/40 px-6 py-5">
                 <Button type="submit" ancho="full" tamano="lg">
                   Continuar al pago
                 </Button>
