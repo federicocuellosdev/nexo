@@ -272,6 +272,15 @@ export function PortalLayout() {
           );
         }
 
+        // Backend reporta sin pago (ej. admin reseteó o finalizar-baja limpió
+        // todo) pero el sessionStorage todavía tiene la orden sintética. La
+        // limpiamos para que el estado derivado refleje la realidad.
+        if ((lead.mpStatus == null || !lead.preapprovalId) && tienePagadaLocal) {
+          patch.ordenes = (patch.ordenes ?? sesionActual.ordenes).filter(
+            (o) => !(o.estado === 'pagada' && o.id.startsWith('ord-')),
+          );
+        }
+
         // Bloqueo sincronizado desde la DB: si el backend reporta el lead
         // como bloqueado (edad/nacionalidad fuera de rango), persistimos en
         // sesión para que el guard de abajo redirija siempre a /bloqueado,
@@ -284,8 +293,14 @@ export function PortalLayout() {
 
         // Validación ya realizada: hidratamos el flag para que Pago.tsx no
         // vuelva a abrir el modal. La regla se evalúa una sola vez por lead.
-        if (lead.validacionCoberturaOk && sesionActual.validacionCoberturaOk !== true) {
-          patch.validacionCoberturaOk = true;
+        // Backend es la fuente de verdad en ambos sentidos: si vuelve `false`
+        // (ej. admin reseteó al lead), también limpiamos el flag local, si no
+        // el modal nunca más volvería a aparecer en esta pestaña.
+        if (
+          lead.validacionCoberturaOk !== undefined &&
+          sesionActual.validacionCoberturaOk !== lead.validacionCoberturaOk
+        ) {
+          patch.validacionCoberturaOk = lead.validacionCoberturaOk ? true : undefined;
         }
 
         // Estado de cancelación: lo refrescamos SIEMPRE desde el backend (no
