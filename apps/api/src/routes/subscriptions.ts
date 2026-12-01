@@ -39,14 +39,16 @@ subscriptionsRouter.post('/subscriptions', async (req, res) => {
   }
 
   // Defensa en profundidad: aunque la UI gatee con /validacion-cobertura, un
-  // POST directo a este endpoint con el leadId de un bloqueado no debe crear
-  // la preapproval. Si no viene leadId no podemos chequear (caso legacy /
-  // flujo sin lead), lo dejamos pasar para no romper clientes antiguos.
+  // POST directo a este endpoint con el leadId sin validar o bloqueado no
+  // debe crear la preapproval. Chequeamos:
+  //   - bloqueado=true  → 403 lead_bloqueado
+  //   - es_argentino=null (nunca validó edad/nacionalidad) → 403 validacion_requerida
+  // Si no viene leadId, lo dejamos pasar (caso legacy sin lead).
   if (datos.leadId) {
     const { data: lead } = await supabaseAdmin
       .schema('v3')
       .from('leads')
-      .select('bloqueado, motivo_bloqueo')
+      .select('bloqueado, motivo_bloqueo, es_argentino')
       .eq('id', datos.leadId)
       .maybeSingle();
     if (lead?.bloqueado === true) {
@@ -54,6 +56,12 @@ subscriptionsRouter.post('/subscriptions', async (req, res) => {
         ok: false,
         error: 'lead_bloqueado',
         motivo: lead.motivo_bloqueo ?? 'desconocido',
+      });
+    }
+    if (lead && (lead.es_argentino === null || lead.es_argentino === undefined)) {
+      return res.status(403).json({
+        ok: false,
+        error: 'validacion_requerida',
       });
     }
   }
