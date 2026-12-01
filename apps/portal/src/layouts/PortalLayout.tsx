@@ -281,14 +281,18 @@ export function PortalLayout() {
           );
         }
 
-        // Bloqueo sincronizado desde la DB: si el backend reporta el lead
-        // como bloqueado (edad/nacionalidad fuera de rango), persistimos en
-        // sesión para que el guard de abajo redirija siempre a /bloqueado,
-        // aunque el user intente volver por URL directa.
-        if (lead.bloqueado && sesionActual.bloqueado !== true) {
+        // Bloqueo sincronizado desde la DB en ambos sentidos: si el backend
+        // reporta bloqueado=true persistimos en sesión para que el guard
+        // redirija a /bloqueado. Si viene false y en local había true (admin
+        // desbloqueó al lead), limpiamos — sin esto el usuario queda stuck
+        // en /bloqueado para siempre aunque la DB ya lo haya habilitado.
+        if (lead.bloqueado === true && sesionActual.bloqueado !== true) {
           patch.bloqueado = true;
           patch.motivoBloqueo = (lead.motivoBloqueo ?? 'desconocido') as
             | 'edad' | 'nacionalidad' | 'ambos' | 'desconocido';
+        } else if (lead.bloqueado === false && sesionActual.bloqueado === true) {
+          patch.bloqueado = undefined;
+          patch.motivoBloqueo = undefined;
         }
 
         // Validación ya realizada: hidratamos el flag para que Pago.tsx no
