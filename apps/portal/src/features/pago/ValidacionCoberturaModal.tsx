@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { ShieldCheck, X } from 'lucide-react';
@@ -19,20 +19,48 @@ export interface ValidacionCoberturaModalProps {
 
 type Paso = 'fecha' | 'nacionalidad' | 'email';
 
+const MESES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+
+/** `2026-05-15` → { dia: '15', mes: '05', anio: '2026' } */
+function partirFecha(iso: string): { dia: string; mes: string; anio: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return { dia: '', mes: '', anio: '' };
+  const [anio, mes, dia] = iso.split('-');
+  return { dia: dia ?? '', mes: mes ?? '', anio: anio ?? '' };
+}
+
+function armarFecha(dia: string, mes: string, anio: string): string | null {
+  if (!dia || !mes || !anio) return null;
+  const d = Number(dia);
+  const m = Number(mes);
+  const y = Number(anio);
+  if (!Number.isInteger(d) || !Number.isInteger(m) || !Number.isInteger(y)) return null;
+  // Validación calendar: new Date de UTC comparado contra los componentes
+  // detecta "31 de febrero" → se vuelve 3 de marzo, descartamos.
+  const fecha = new Date(Date.UTC(y, m - 1, d));
+  if (
+    fecha.getUTCFullYear() !== y ||
+    fecha.getUTCMonth() !== m - 1 ||
+    fecha.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
 /**
- * Wizard pre-pago (reglas de negocio, nov 2026): antes de generar la
- * suscripción en MP el usuario pasa por 3 pasos en un mismo popup:
+ * Wizard pre-pago (reglas nov 2026): 3 preguntas sencillas antes de generar
+ * la preapproval en MP.
  *
- *   1. Fecha de nacimiento.
- *   2. Nacionalidad (argentino sí/no).
- *   3. Email de MercadoPago — SOLO si (1) y (2) aprueban edad [18,55] +
- *      argentino=sí. Si falla, el modal cierra y el caller redirige a
- *      /bloqueado con el motivo que devolvió el backend.
+ *   1. ¿Cuál es tu fecha de nacimiento? — día/mes/año en 3 selects separados.
+ *   2. ¿Cuál es tu nacionalidad?         — argentino sí/no.
+ *   3. ¿Cuál es tu email de Mercado Pago? — solo si (1) y (2) aprueban edad
+ *                                           [18,55] + argentino.
  *
- * Validación: POST /api/leads/:id/validacion-cobertura con fecha +
- * nacionalidad. Backend es fuente de verdad (calcula edad y persiste
- * bloqueo + lista_negra). El paso 3 solo captura el email y arma el
- * payload final — NO llama a MP acá; el caller dispara crearSuscripcion.
+ * Backend es fuente de verdad: calcula edad y persiste bloqueo + lista_negra.
+ * Si rechaza, cerramos y el caller redirige a /bloqueado con copy genérico.
  */
 export function ValidacionCoberturaModal({
   leadId,
@@ -43,11 +71,30 @@ export function ValidacionCoberturaModal({
   onRechazado,
 }: ValidacionCoberturaModalProps) {
   const [paso, setPaso] = useState<Paso>('fecha');
-  const [fechaNacimiento, setFechaNacimiento] = useState(fechaNacimientoInicial);
+  const inicial = partirFecha(fechaNacimientoInicial);
+  const [dia, setDia] = useState(inicial.dia);
+  const [mes, setMes] = useState(inicial.mes);
+  const [anio, setAnio] = useState(inicial.anio);
   const [esArgentino, setEsArgentino] = useState<boolean | undefined>(undefined);
   const [emailMp, setEmailMp] = useState(emailMpInicial);
   const [error, setError] = useState<string | undefined>();
   const [enviando, setEnviando] = useState(false);
+
+  // Rango razonable: hasta 100 años atrás. Más chico que eso en la UI
+  // confunde (nadie espera opciones hasta 1900), pero no filtramos acá —
+  // la validación de edad [18,55] la hace el backend al confirmar.
+  const anios = useMemo(() => {
+    const actual = new Date().getFullYear();
+    const lista: string[] = [];
+    for (let y = actual; y >= actual - 100; y -= 1) lista.push(String(y));
+    return lista;
+  }, []);
+
+  const dias = useMemo(() => {
+    const lista: string[] = [];
+    for (let d = 1; d <= 31; d += 1) lista.push(String(d).padStart(2, '0'));
+    return lista;
+  }, []);
 
   function volver() {
     setError(undefined);
@@ -58,25 +105,31 @@ export function ValidacionCoberturaModal({
   function siguientePaso1(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setError(undefined);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaNacimiento)) {
-      setError('Ingresá tu fecha de nacimiento');
+    const fechaIso = armarFecha(dia, mes, anio);
+    if (!fechaIso) {
+      setError('Elegí día, mes y año.');
       return;
     }
     setPaso('nacionalidad');
   }
 
-  // Paso 2: dispara la validación en el backend. Si aprueba, salta al paso
-  // 3; si no, el caller se encarga de redirigir a /bloqueado.
   async function siguientePaso2(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setError(undefined);
     if (esArgentino === undefined) {
-      setError('Seleccioná si sos argentino');
+      setError('Elegí una opción.');
+      return;
+    }
+    const fechaIso = armarFecha(dia, mes, anio);
+    if (!fechaIso) {
+      // Defensa: no debería pasar — si pasó, volvemos al paso 1.
+      setError('Volvé al paso anterior para corregir la fecha.');
+      setPaso('fecha');
       return;
     }
     setEnviando(true);
     try {
-      const res = await validarCobertura(leadId, { fechaNacimiento, esArgentino });
+      const res = await validarCobertura(leadId, { fechaNacimiento: fechaIso, esArgentino });
       if (res.ok) {
         setPaso('email');
       } else {
@@ -102,11 +155,26 @@ export function ValidacionCoberturaModal({
       setError('Revisá el formato del email');
       return;
     }
-    onAprobado({ fechaNacimiento, emailMp: limpio });
+    const fechaIso = armarFecha(dia, mes, anio);
+    if (!fechaIso) return;
+    onAprobado({ fechaNacimiento: fechaIso, emailMp: limpio });
   }
 
   const totalPasos = 3;
   const numeroPaso = paso === 'fecha' ? 1 : paso === 'nacionalidad' ? 2 : 3;
+
+  const pregunta =
+    paso === 'fecha'
+      ? '¿Cuál es tu fecha de nacimiento?'
+      : paso === 'nacionalidad'
+        ? '¿Sos argentino?'
+        : '¿Cuál es tu email de Mercado Pago?';
+
+  // Estilo compartido para los <select> de día/mes/año. Mantiene la misma
+  // altura (h-11) e identidad visual que `<Input>` para no romper la
+  // consistencia del formulario.
+  const claseSelect =
+    'h-11 w-full rounded-campo border border-ink-200 bg-white px-3 text-base text-ink-900 transition-colors duration-200 ease-out-quart hover:border-ink-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-marca-500 disabled:cursor-not-allowed disabled:opacity-50';
 
   return (
     <RadixDialog.Root
@@ -131,14 +199,10 @@ export function ValidacionCoberturaModal({
               <ShieldCheck size={26} aria-hidden="true" />
             </span>
             <RadixDialog.Title className="font-display text-xl text-ink-950">
-              {paso === 'email' ? 'Pagar con Mercado Pago' : 'Antes de continuar'}
+              {pregunta}
             </RadixDialog.Title>
-            <RadixDialog.Description className="text-sm text-ink-600">
-              {paso === 'fecha'
-                ? 'Primero necesitamos tu fecha de nacimiento.'
-                : paso === 'nacionalidad'
-                  ? 'Ahora, contanos tu nacionalidad.'
-                  : 'Brindanos el email asociado a tu cuenta de Mercado Pago para generar la suscripción.'}
+            <RadixDialog.Description className="sr-only">
+              Paso {numeroPaso} de {totalPasos}.
             </RadixDialog.Description>
             <p className="text-xs text-ink-500">
               Paso {numeroPaso} de {totalPasos}
@@ -147,21 +211,66 @@ export function ValidacionCoberturaModal({
 
           {paso === 'fecha' ? (
             <form onSubmit={siguientePaso1} noValidate className="flex flex-col gap-5">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="validacion-fecha-nacimiento" className="text-sm font-medium text-ink-900">
-                  Fecha de nacimiento
-                </label>
-                <Input
-                  id="validacion-fecha-nacimiento"
-                  type="date"
-                  autoFocus
-                  value={fechaNacimiento}
-                  onChange={(evento) => {
-                    setFechaNacimiento(evento.target.value);
-                    if (error) setError(undefined);
-                  }}
-                  max={new Date().toISOString().slice(0, 10)}
-                />
+              <div className="grid grid-cols-3 gap-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="val-dia" className="text-xs font-medium text-ink-700">
+                    Día
+                  </label>
+                  <select
+                    id="val-dia"
+                    value={dia}
+                    onChange={(e) => {
+                      setDia(e.target.value);
+                      if (error) setError(undefined);
+                    }}
+                    className={claseSelect}
+                  >
+                    <option value="">Día</option>
+                    {dias.map((d) => (
+                      <option key={d} value={d}>{Number(d)}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="val-mes" className="text-xs font-medium text-ink-700">
+                    Mes
+                  </label>
+                  <select
+                    id="val-mes"
+                    value={mes}
+                    onChange={(e) => {
+                      setMes(e.target.value);
+                      if (error) setError(undefined);
+                    }}
+                    className={claseSelect}
+                  >
+                    <option value="">Mes</option>
+                    {MESES.map((nombre, idx) => (
+                      <option key={nombre} value={String(idx + 1).padStart(2, '0')}>
+                        {nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="val-anio" className="text-xs font-medium text-ink-700">
+                    Año
+                  </label>
+                  <select
+                    id="val-anio"
+                    value={anio}
+                    onChange={(e) => {
+                      setAnio(e.target.value);
+                      if (error) setError(undefined);
+                    }}
+                    className={claseSelect}
+                  >
+                    <option value="">Año</option>
+                    {anios.map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               {error ? (
                 <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
@@ -174,35 +283,32 @@ export function ValidacionCoberturaModal({
             </form>
           ) : paso === 'nacionalidad' ? (
             <form onSubmit={siguientePaso2} noValidate className="flex flex-col gap-5">
-              <fieldset className="flex flex-col gap-2">
-                <legend className="text-sm font-medium text-ink-900">¿Sos argentino?</legend>
-                <div className="flex gap-2">
-                  {[
-                    { label: 'Sí', valor: true },
-                    { label: 'No', valor: false },
-                  ].map((opcion) => {
-                    const seleccionado = esArgentino === opcion.valor;
-                    return (
-                      <button
-                        key={String(opcion.valor)}
-                        type="button"
-                        onClick={() => {
-                          setEsArgentino(opcion.valor);
-                          if (error) setError(undefined);
-                        }}
-                        aria-pressed={seleccionado}
-                        className={
-                          seleccionado
-                            ? 'flex-1 cursor-pointer rounded-campo border-2 border-marca-600 bg-marca-50 px-4 py-3 text-sm font-semibold text-marca-800 transition-colors'
-                            : 'flex-1 cursor-pointer rounded-campo border border-ink-200 bg-white px-4 py-3 text-sm font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50'
-                        }
-                      >
-                        {opcion.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
+              <div className="flex gap-2">
+                {[
+                  { label: 'Sí', valor: true },
+                  { label: 'No', valor: false },
+                ].map((opcion) => {
+                  const seleccionado = esArgentino === opcion.valor;
+                  return (
+                    <button
+                      key={String(opcion.valor)}
+                      type="button"
+                      onClick={() => {
+                        setEsArgentino(opcion.valor);
+                        if (error) setError(undefined);
+                      }}
+                      aria-pressed={seleccionado}
+                      className={
+                        seleccionado
+                          ? 'flex-1 cursor-pointer rounded-campo border-2 border-marca-600 bg-marca-50 px-4 py-3 text-sm font-semibold text-marca-800 transition-colors'
+                          : 'flex-1 cursor-pointer rounded-campo border border-ink-200 bg-white px-4 py-3 text-sm font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50'
+                      }
+                    >
+                      {opcion.label}
+                    </button>
+                  );
+                })}
+              </div>
               {error ? (
                 <p role="alert" className="rounded-campo bg-danger-50 px-3 py-2 text-xs text-danger-700 ring-1 ring-danger-200">
                   {error}
@@ -225,9 +331,6 @@ export function ValidacionCoberturaModal({
           ) : (
             <form onSubmit={siguientePaso3} noValidate className="flex flex-col gap-5">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="validacion-email-mp" className="text-sm font-medium text-ink-900">
-                  Email de Mercado Pago
-                </label>
                 <Input
                   id="validacion-email-mp"
                   type="email"
