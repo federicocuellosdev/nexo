@@ -219,13 +219,28 @@ export function PortalLayout() {
           }
         }
 
+        // Detecta cobertura vencida post-cancelación: el usuario pidió baja y
+        // `cobertura_hasta` ya pasó. En ese estado NO debe aparecer la tarjeta
+        // "Cobertura activa" — el AvisoCancelacion toma el lugar con el CTA
+        // "Contratar de nuevo". Lo tratamos como "sin cobertura" en el estado
+        // derivado limpiando la orden sintética que haya quedado de cuando la
+        // cobertura todavía corría.
+        const hoyISO = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const coberturaVencidaPostCancel =
+          !!lead.cancelRequestedAt && !!lead.coberturaHasta && lead.coberturaHasta < hoyISO;
+
         // Hidratar `sesion.ordenes` con una orden pagada sintética cuando el
         // backend reporta mp_status='authorized' y la sesión no tiene ninguna
         // orden pagada todavía. Sin esto, derivarEstado() devuelve
         // 'conCuentaSinPago' aunque el cliente ya pagó por el link del
         // vendedor, y el portal muestra "Terminar compra".
         const tienePagadaLocal = sesionActual.ordenes.some((o) => o.estado === 'pagada');
-        if (!tienePagadaLocal && lead.mpStatus === 'authorized' && lead.preapprovalId) {
+        if (
+          !tienePagadaLocal &&
+          lead.mpStatus === 'authorized' &&
+          lead.preapprovalId &&
+          !coberturaVencidaPostCancel
+        ) {
           // Monto = precio del plan × (1 + familiares). Matchea la cuenta
           // del onboarding (`total = PLAN.precio * (1 + beneficiarios.length)`)
           // y lo que MP realmente cobra via preapproval.
@@ -245,6 +260,16 @@ export function PortalLayout() {
             },
             ...sesionActual.ordenes,
           ];
+        }
+
+        // Si venció post-cancelación y quedó una orden sintética cacheada
+        // (ej. visitó cuando la cobertura todavía corría), la removemos para
+        // que derivarEstado baje a 'conCuentaSinPago' y el /inicio muestre
+        // el bloque "Contratar de nuevo" en vez de la CoberturaCard activa.
+        if (coberturaVencidaPostCancel && tienePagadaLocal) {
+          patch.ordenes = sesionActual.ordenes.filter(
+            (o) => !(o.estado === 'pagada' && o.id.startsWith('ord-')),
+          );
         }
 
         // Bloqueo sincronizado desde la DB: si el backend reporta el lead
